@@ -26,71 +26,106 @@ pip install -r requirements.txt
 Core libraries: `numpy`, `pandas`, `matplotlib`, `scikit-learn`,
 `opencv-python`, `ultralytics` (+ `jupyter`, `ipykernel` to run the notebook).
 
-## Data (Phase 1)
+## Data
 
-`data/` is git-ignored. Fetch the tracking set (public, no Hugging Face
-account or NDA needed):
+`data/` is git-ignored and reproducible from a single public zip - no account,
+no password, no gating:
 
 ```bash
 python load_data.py
 ```
 
-### What gets downloaded (verify before running)
+Every run wipes `data/soccernet_closeups_998/`, downloads
+`soccernet_closeups_998.zip` (1.29 GB) from `MonkeyBoy999/soccernet_closeups_998`,
+unpacks it into that folder and deletes the zip again. There is no marker file
+and nothing to skip, the script always rebuilds the dataset from scratch
+(~1.4 GB unpacked). It uses only the standard library; every dataset gets its own
+folder under `data/`, so further loaders can sit next to this one and never touch
+it.
 
-- Source: `SoccerNet/SN-Tracking-2023` `train.zip`, ~9.6 GB transfer
-  (deleted after unpack).
-- Kept locally: the 50 clips with the largest median player-box
-  height, each as `data/tracking/<CLIP>/` with `img1/*.jpg` + `gt.txt` +
-  `det.txt` + `seqinfo.ini`. Jersey-style thumbnails will later be cropped
-  from these frames; curation and cropping scripts come later.
+### What the dataset is
 
-### Clip data format (`data/tracking/<CLIP>/`)
+998 close-up replay frames with their jerseys segmented, cut from the open
+`Voxel51/SoccerNet-V3` export (the official SoccerNet-v3 frames together with
+its annotations). Frames were selected with three rules:
 
-Each clip is a 30 s broadcast view (25 fps, 1920x1080), stored MOT-style:
+1. the camera angle is a replay (`group` starts with `replay`),
+2. the largest player box is at least 40% of the frame height,
+3. that box does not touch the frame border (margin 0.02).
+
+That gives exactly 998 frames out of 55 matches and 6 leagues
+(`england_epl`, `spain_laliga`, `italy_serie-a`, `germany_bundesliga`,
+`france_ligue-1`, `europe_uefa-champions-league`), seasons 2014/15 - 2016/17.
+The frames are PNGs, 728 at 1280x720 and 270 at 1920x1080. The sizes are mixed,
+so every record carries its own `width`/`height`.
+
+### What is in `data/`
 
 ```text
-<CLIP>/
-  img1/000001.jpg ... img1/000750.jpg  # frames, 1-based, zero-padded
-  gt/gt.txt        # ground-truth boxes (see below)
-  det/det.txt      # baseline detections in the same format
-  seqinfo.ini      # name, frameRate=25, seqLength, imWidth/Height, imExt
-  gameinfo.ini     # game metadata (date/teams), not used by the pipeline
+data/
+  soccernet_closeups_998/
+    annotations.json             # {"images": [ ...998 records... ]}, 29 MB
+    images/0000.png ... 0997.png # the frames
+    masks/0000.png  ... 0997.png # the jersey mask of each frame
 ```
 
-`gt.txt` — one row per visible object per frame, 10 comma-separated values:
+One record per frame in `annotations.json`:
 
-```text
-frame, id, x, y, w, h, conf, -1, -1, -1
-1,1,914,855,55,172,1,-1,-1,-1
+- `id` - `"0000"` ... `"0997"`; the same number is used in `images/` and `masks/`.
+- `file` - path of the frame inside `data/soccernet_closeups_998/`, i.e.
+  `images/<id>.png`.
+- `width`, `height` - the frame size in pixels (one of the two sizes above).
+- `source`, `group`, `match`, `league`, `year`, `score` - straight from
+  SoccerNet-v3: the original export path, the camera angle (`replay_1`, ...),
+  `2015-04-11 - 19-30 Burnley 0 - 1 Arsenal`, the league, the season and the
+  scoreline at that moment.
+- `detections` - the SoccerNet-v3 boxes of the frame (5442 in total, 1-19 per
+  frame). Each one is `{"label", "jersey_number", "bbox_norm", "bbox_px"}`:
+  - `label` - `Player team left` / `Player team right`,
+    `Goalkeeper team left` / `Goalkeeper team right`, `Main referee`,
+    `Side referee`, `Staff members`, `Ball`, `Red card`, `Wall of players`.
+  - `jersey_number` - the shirt number, `-1.0` when it cannot be read.
+  - both boxes use the YOLO convention `[x_center, y_center, width, height]`:
+    `bbox_norm` as a fraction of the frame, `bbox_px` in pixels of that frame.
+- `jersey_segmentation` - the jersey masks of the frame, see below.
+
+### Jersey masks (`jersey_segmentation`)
+
+```json
+{"prompt": "jersey", "conf": 0.5, "mask": "masks/0000.png",
+ "segments": [{"score": 0.95, "bbox": [308.5, 372.8, 497.8, 528.0],
+               "points": [490.0, 372.0, 489.0, 373.0, "..."]}]}
 ```
 
-- `frame`: 1-based frame number, matches `img1/%06d.jpg`.
-- `id`: person/track identity, persistent across frames.
-- `x, y, w, h`: box top-left corner + width/height **in pixels**
-  (origin top-left). NOT normalized, NOT xyxy. Convert for YOLO-style
-  comparison: `cx = (x + w/2)/1920`, `cy = (y + h/2)/1080`,
-  `bw = w/1920`, `bh = h/1080`.
-- `conf`: always 1 for ground truth.
-- Last three columns are unused `-1` placeholders (MOT20 compatibility).
-- No class column: rows mix players, goalkeepers, referees, and the ball.
+- `segments[k]` is one jersey: `score` is the model confidence, `bbox` its box in
+  pixels `[x1, y1, x2, y2]` and `points` the flat outline in pixels
+  (`[x1, y1, x2, y2, ...]`, exactly what `result.masks.xy` returns).
+- `masks/<id>.png` is the same information as an 8-bit indexed raster: `0` is
+  background and `k` is the k-th entry of `segments`. **This raster is the mask to
+  composite through** - it keeps every blob of a jersey (a shirt split in two by
+  an arm stays two regions), while `points` is the outline with thin bridges
+  between the blobs.
+- The masks were produced by SAM 3.1 (`sam3.1_multiplex.pt`, the weights are not
+  in the repo) with the text prompt `"jersey"`, confidence 0.5 and NMS IoU 0.7:
+  one call per frame segments every jersey at once, no boxes or points needed.
+  That yields 4533 jerseys (1-15 per frame, 4.5 on average), shirt only - no head,
+  shorts, socks or boots - for standing and sliding players alike.
+- Cleaning applied while writing them: a mask smaller than 32 px is dropped as
+  speckle, and a mask already covered more than half by a better scoring one is
+  dropped, so every jersey appears exactly once. Where two masks overlap, the
+  better scoring one keeps the pixels.
 
-`det.txt` — same 10 columns, but model-produced baseline detections:
-`conf` is the detector score (threshold it, e.g. >= 0.5) and `id` carries
-no identity — never use it for track consistency, only `gt.txt` ids.
+`notebooks/prepare_dataset.ipynb` is the notebook that builds all of this: cells
+1-3 download and select the frames, cell 5 segments the jerseys, cell 7 packs the
+zip that is uploaded to Hugging Face.
 
-### Sync contract
+### Known limits (do not over-claim)
 
-- If `data/tracking/` already holds clips, the script does nothing.
-  Otherwise it wipes `data/` and redownloads from scratch.
-- `manifests/tracking.txt` lists the kept clips with their median
-  box-height fractions.
-
-### Known annotation limits (do not over-claim)
-
-- Tracking: GT boxes only (`frame, track, x, y, w, h, conf=1`, MOT20-style;
-  players/refs/ball, no kit labels). No keypoints or masks.
-- Pose GT and segmentation masks do not exist in Phase 1 data: pose runs
-  are qualitative until a hand-annotated subset (bbox + keypoints + jersey
-  polygon, cropped from these clips) exists.
+- The masks are model-generated (a teacher for knowledge distillation), not
+  hand-checked; at confidence 0.5 a crowded wide replay can still pick up a
+  background shirt.
+- Jerseys only: no keypoints, no pose labels, no shorts/socks, no kit colours.
+- The `detections` boxes are the official SoccerNet-v3 ones - players, keepers,
+  referees, staff, the ball and cards - with no track identity across frames.
 
 Do not commit datasets or model weights.

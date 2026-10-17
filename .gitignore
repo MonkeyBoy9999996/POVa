@@ -7,3 +7,6 @@ data/*
 *.pth
 *.onnx
 runs/
+notebooks/_dataset_build/
+notebooks/soccernet_closeups_*.zip
+notebooks/samples.json
