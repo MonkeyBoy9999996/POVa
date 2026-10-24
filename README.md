@@ -26,6 +26,28 @@ pip install -r requirements.txt
 Core libraries: `numpy`, `pandas`, `matplotlib`, `scikit-learn`,
 `opencv-python`, `ultralytics` (+ `jupyter`, `ipykernel` to run the notebook).
 
+## Model weights
+
+All inference checkpoints (`.pt` and `.pth`) live in `models/` at the project root.
+The shared `model_paths.py` helper anchors paths to its own location, so changing
+working directories does not trigger another download. Existing checkpoints are
+reused; missing public Ultralytics checkpoints download into `models/`.
+Weights remain excluded from Git. Training checkpoints stay under `runs/`.
+
+```python
+from model_paths import model_path
+from ultralytics import YOLO, SAM
+
+pose = YOLO(model_path("yolo26n-pose.pt"))
+sam = SAM(model_path("sam2.1_t.pt"))
+```
+
+Set `YOLO_MODEL` and `SAM_MODEL` to filenames in `video_segmentation.py`.
+For custom weights, explicit absolute paths or project-relative paths are also
+accepted. The notebooks import the same helper; start their kernels anywhere
+inside the project. Manually downloaded weights such as `sam3.1_multiplex.pt`
+also belong in `models/`.
+
 ## Data
 
 `data/` is git-ignored and reproducible from a single public zip - no account,
