@@ -6,19 +6,21 @@ Automated pipeline to isolate player jerseys in broadcast soccer footage and
 composite custom designs / sponsor logos onto them. Scope: close-up shots and
 player celebration sequences.
 
-Pipeline: YOLOv8-Pose detection -> HSV K-Means player filtering ->
-SAM / SAM2 keypoint-prompted segmentation -> OpenCV perspective warp compositing.
+Current pipeline: pretrained YOLO-Pose -> keypoint-prompted SAM2 jersey masks.
+`video_segmentation.py` previews or saves masks for every video frame.
+`notebooks/logo_wrap.ipynb` places a logo on a still-image jersey using torso-based
+perspective projection, alpha clipping and blending. Tracking and temporally
+stable logo placement in video remain future work.
 
-Evaluation: SAM on Kaggle Football Player Segmentation (ground-truth masks),
-demo on SoccerNet video (no segmentation labels). Simple perspective warp only,
-no photorealistic relighting. See `notebooks/pipeline_progress.ipynb` and
-`pova_proposal.pdf`.
+Segmentation is evaluated on the curated SoccerNet subset using SAM 3.1-generated
+reference masks. These are teacher predictions, not human-verified ground truth.
+See `pova_proposal.pdf` for the project scope.
 
-## Setup (Python 3.14)
+## Setup
 
 ```bash
-python3.14 -m venv venv
-source venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
 ```
@@ -50,14 +52,22 @@ also belong in `models/`.
 
 ## Measured performance
 
-Measured on an RTX 4060 Laptop (8 GB), Ultralytics 8.4.174, torch 2.14.1+cu130,
+Measured gpus described in the table below, Ultralytics 8.4.174, torch 2.14.1+cu130,
 with the `video_segmentation.py` defaults (YOLO-pose @320, SAM2.1-t @640, BF16,
 `torch.compile` enabled), warm models, clips decoded from MP4:
 
-| Source | YOLO | SAM2 + masks | Pipeline | Total incl. decode + overlay |
-| --- | --- | --- | --- | --- |
-| 1280x720 | ~10 ms | ~18 ms | ~36 FPS | ~33 FPS |
-| 1920x1080 | ~10 ms | ~25 ms | ~29 FPS | ~26 FPS |
+GPUs:
+| id   | model              | mem  |
+|------|--------------------|------|
+| gpu1 | RTX 4060 Laptop    | 8 GB |
+| gpu2 | RTX 3050 Ti Laptop | 4 GB |
+
+Results:
+| GPU  | Source    | YOLO   | SAM2 + masks | Pipeline | Total incl. decode + overlay |
+|------|-------    | ---    | ---          | ---      | ---     |
+| gpu1 | 1280x720  | ~10 ms | ~18 ms       | ~36 FPS  | ~33 FPS |
+| gpu1 | 1920x1080 | ~10 ms | ~25 ms       | ~29 FPS  | ~26 FPS |
+| gpu2 | 1920x1080 | ~28 ms | ~74 ms       | ~9.7 FPS | ~6.4 FPS |
 
 Reproduce with `python video_segmentation.py clip.mp4 --no-display --max-frames 40`.
 `--output` adds MP4 encoding, roughly 12 ms per 720p frame and 25 ms per 1080p
@@ -68,8 +78,11 @@ two optional cleanup passes) take ~137 ms per 720p frame on the same laptop,
 about 7 FPS. The earlier notebook benchmark reported 344-1277 ms per image on an
 RTX 3050 Ti, which matches that slower path, not the video script.
 
-`torch.compile` is on by default; without a C compiler for Triton the first
-frame falls back to eager execution.
+`torch.compile` is on by default and requires a working PyTorch/Triton compiler
+toolchain. If unavailable, set `COMPILE_YOLO=False` and
+`COMPILE_SAM_ENCODER=False` in the video script. Loading and warmup are excluded
+from reported FPS. Saved videos use the source FPS even when rendering is slower;
+the OpenCV writer does not preserve audio.
 
 ## Quality on the bundled set
 
@@ -78,6 +91,51 @@ YOLO × SAM2 × cleanup-combo with timing). It averages coverage and spill over
 matched pairs only, so a missed jersey costs nothing and an unmatched false
 positive is invisible. Ground-truth masks are model-generated, so recall is
 agreement with another segmenter, not human-verified accuracy.
+
+## Shared segmentation and logo notebook
+
+`utils/segment_jerseys.py` is the single shared implementation for model loading,
+YOLO-derived SAM2 prompts, optional person/shorts cleanup, mixed precision and
+timed image inference. The SAM2 notebook, video script and logo notebook import
+it; no segmentation algorithm is duplicated in their cells or loops.
+
+- `SegmentationOptions` selects the confidence threshold and cleanup passes.
+- `process_image(...)` returns an `ImageSegmentation`: pose detections, jersey
+  records, masks and synchronized YOLO/SAM2 timings.
+- Each `JerseySegment` retains its original detection index, mask, bounding box,
+  keypoints, confidences and shoulder/hip `torso_points` for logo placement.
+
+Model filenames, input sizes, cleanup, precision and compilation remain editable
+near the top of each notebook/script. The video defaults use 320/640 input sizes,
+BF16 and direct masks. The SAM2 demo/benchmark uses 320/640 with its configured
+cleanup flags; the logo notebook retains its 640/1024 quality-oriented setup.
+
+Run `notebooks/logo_wrap.ipynb` from top to bottom. Set `IMAGE_PATH` and optionally
+`JERSEY_INDEX`; it produces `jersey_mask`, `jersey_rgba`, `selected_jersey` and
+`torso_points`, then places `data/but_logo.png` on the chest. The logo keeps its
+original proportions on a fixed reference torso before perspective projection.
+`LOGO_WIDTH_FRACTION` caps the projected width at half the shoulder distance;
+`CHEST_FRACTION` controls placement and `TORSO_HEIGHT_TO_WIDTH` the assumed
+reference proportions. The final RGB image is `composited_rgb`.
+
+CPU-only regression checks (no model downloads):
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Video examples:
+
+```bash
+python video_segmentation.py data/videos/video.webm --no-display --max-frames 30
+python video_segmentation.py data/videos/video.webm --no-display --output data/videos/video_masked.mp4
+```
+
+The SAM2 benchmark retains its 500-image, 5 YOLO x 4 SAM2 x 4 cleanup sweep.
+Results are saved to `notebooks/yolo_sam_res.npy` independently of the kernel's
+working directory. Older three-dimensional results must be regenerated before
+plotting the cleanup comparisons. First inference may include startup overhead;
+use a warmed-up run for steady-state performance comparisons.
 
 ## Data
 
