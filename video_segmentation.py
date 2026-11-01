@@ -17,18 +17,27 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
-from contextlib import nullcontext
 from pathlib import Path
 from time import perf_counter
 
 import cv2
 import numpy as np
 import torch
-from ultralytics import SAM, YOLO
 
-from model_paths import MODELS_DIR, model_path
-
-from utils.segment_jerseys import segment_jerseys
+from model_paths import MODELS_DIR
+from utils.segment_jerseys import (
+    SegmentationOptions,
+    process_image,
+)
+from utils.segment_jerseys import (
+    bf16_enabled as supports_bf16,
+)
+from utils.segment_jerseys import (
+    init_sam as load_sam,
+)
+from utils.segment_jerseys import (
+    init_yolo as load_yolo,
+)
 
 # -------------------------- Editable settings --------------------------
 YOLO_MODEL = "yolo26n-pose.pt"
@@ -57,74 +66,42 @@ WARMUP_RUNS = 2
 WINDOW = "YOLO + SAM2 jerseys | Q / Esc to quit"
 
 
-def init_yolo() -> YOLO:
-    return YOLO(model_path(YOLO_MODEL), verbose=False)
+def init_yolo():
+    return load_yolo(YOLO_MODEL)
 
 
-def init_sam() -> SAM:
-    sam = SAM(model_path(SAM_MODEL))
-    # Keep a predictor so all prompts for one frame reuse its image embedding.
-    predictor_class = sam.task_map["segment"]["predictor"]
-    predictor = predictor_class(
-        overrides={
-            "model": model_path(SAM_MODEL),
-            "device": DEVICE,
-            "imgsz": SAM_IMGSZ,
-            "save": False,
-            "verbose": False,
-        }
+def init_sam():
+    return load_sam(
+        SAM_MODEL,
+        device=DEVICE,
+        imgsz=SAM_IMGSZ,
+        compile_encoder=COMPILE_SAM_ENCODER,
+        compile_mode=COMPILE_MODE,
     )
-    predictor.setup_model(sam.model)
-    sam.predictor = predictor
-    # Compile feature extraction only; prompt decoding and mask cleanup stay separate.
-    # Compilation is lazy: the first encoder call performs the actual compilation.
-    if COMPILE_SAM_ENCODER:
-        encoder = predictor.model.image_encoder
-        encoder.forward = torch.compile(encoder.forward, mode=COMPILE_MODE)
-    return sam
 
 
 def bf16_enabled() -> bool:
-    return (
-        USE_BF16
-        and torch.device(DEVICE).type == "cuda"
-        and torch.cuda.is_bf16_supported()
-    )
+    return supports_bf16(DEVICE, USE_BF16)
 
 
-def synchronize() -> None:
-    # CUDA launches are asynchronous; timings must wait for completed GPU work.
-    if torch.device(DEVICE).type == "cuda":
-        torch.cuda.synchronize(torch.device(DEVICE))
-
-
-@torch.inference_mode()
 def process_frame(frame, pose_model, sam):
-    """Return masks and synchronized YOLO / segmentation timings in seconds."""
-    synchronize()
-    start = perf_counter()
-    pose = pose_model.predict(
+    """Use the shared pipeline while retaining the video loop's mask/timing API."""
+    result = process_image(
         frame,
+        pose_model,
+        sam,
         device=DEVICE,
-        imgsz=YOLO_IMGSZ,
-        verbose=False,
-        save=False,
-        compile=COMPILE_MODE if COMPILE_YOLO else False,
-    )[0]
-    synchronize()
-    after_pose = perf_counter()
-    # Autocast uses BF16 for eligible SAM2 operations; weights remain FP32.
-    # Cover both image encoding and prompted mask inference with this context.
-    precision = (
-        torch.autocast("cuda", dtype=torch.bfloat16)
-        if bf16_enabled()
-        else nullcontext()
+        yolo_imgsz=YOLO_IMGSZ,
+        options=SegmentationOptions(
+            keypoint_confidence=KEYPOINT_CONFIDENCE,
+            use_person_mask=USE_PERSON_MASK,
+            subtract_shorts=SUBTRACT_SHORTS,
+        ),
+        use_bf16=USE_BF16,
+        compile_yolo=COMPILE_YOLO,
+        compile_mode=COMPILE_MODE,
     )
-    with precision:
-        jerseys = segment_jerseys(frame, pose, sam, USE_PERSON_MASK, SUBTRACT_SHORTS)
-    synchronize()
-    end = perf_counter()
-    return jerseys, after_pose - start, end - after_pose
+    return result.masks, result.pose_seconds, result.segmentation_seconds
 
 
 def draw_overlay(frame, jerseys, text):
@@ -132,9 +109,7 @@ def draw_overlay(frame, jerseys, text):
     if jerseys:
         # Union avoids repeatedly darkening pixels where predicted masks overlap.
         mask = np.logical_or.reduce(jerseys)
-        overlay[mask] = (
-            (1 - OVERLAY_ALPHA) * overlay[mask] + OVERLAY_ALPHA * np.array([0, 255, 0])
-        ).astype(np.uint8)
+        overlay[mask] = ((1 - OVERLAY_ALPHA) * overlay[mask] + OVERLAY_ALPHA * np.array([0, 255, 0])).astype(np.uint8)
     # Black outlines under white text keep statistics readable on any jersey.
     for row, line in enumerate(text):
         point = (12, 28 + row * 28)
@@ -162,21 +137,13 @@ def draw_overlay(frame, jerseys, text):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("video", type=Path, help="Input video file")
     # https://www.shutterstock.com/video/clip-4094757293-kylian-mbapp%C3%A9-during-uefa-nations-league-football?trackingId=fd3a0e45-3bb0-4ea4-8ba7-bd19f3e1758c&listId=suggestedContent+-+relatedVideos
     # https://www.shutterstock.com/video/clip-4072038567-lucas-beraldo-during-french-ligue-1-football?trackingId=75855730-c399-4650-9767-ce124650e519&listId=suggestedContent+-+relatedVideos
-    parser.add_argument(
-        "--output", type=Path, help="Optional MP4 output with jersey overlay"
-    )
-    parser.add_argument(
-        "--no-display", action="store_true", help="Run without an OpenCV window"
-    )
-    parser.add_argument(
-        "--max-frames", type=int, help="Stop after this many processed frames"
-    )
+    parser.add_argument("--output", type=Path, help="Optional MP4 output with jersey overlay")
+    parser.add_argument("--no-display", action="store_true", help="Run without an OpenCV window")
+    parser.add_argument("--max-frames", type=int, help="Stop after this many processed frames")
     args = parser.parse_args()
     args.video = args.video.expanduser().resolve()
     if not args.video.is_file():
