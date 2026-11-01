@@ -7,8 +7,9 @@ Run with the project's Python environment:
     python video_segmentation.py /path/to/video.mp4 --no-display --max-frames 30
 
 Edit the settings below to select models, inference sizes, or compilation.
-Frames are processed independently using segment_jerseys from yolo_sam2.ipynb.
-There is no tracking, temporal smoothing, frame skipping, or playback FPS cap.
+Frames are processed independently using ``segment_jerseys`` from
+``utils/segment_jerseys.py`` (shared with the notebook). There is no tracking,
+temporal smoothing, frame skipping, or playback FPS cap.
 Optional output uses the input video's FPS, independently of processing speed.
 """
 
@@ -27,6 +28,8 @@ from ultralytics import SAM, YOLO
 
 from model_paths import MODELS_DIR, model_path
 
+from utils.segment_jerseys import segment_jerseys
+
 # -------------------------- Editable settings --------------------------
 YOLO_MODEL = "yolo26n-pose.pt"
 SAM_MODEL = "sam2.1_t.pt"
@@ -37,11 +40,10 @@ SAM_IMGSZ = 640
 KEYPOINT_CONFIDENCE = 0.5
 OVERLAY_ALPHA = 0.5
 
-# Fast default: direct jersey prediction plus cheap YOLO rectangle clipping.
-# Enable the SAM2 cleanup passes separately when their quality gain is needed.
+# Fast default: direct jersey prediction. Enable the SAM2 cleanup passes
+# separately when their quality gain is needed.
 USE_PERSON_MASK = False
 SUBTRACT_SHORTS = False
-CLIP_TO_PERSON_BOX = True
 USE_BF16 = True  # CUDA mixed precision; automatically falls back if unsupported.
 
 # Compile each model once, before processing. Initial warmup may take minutes.
@@ -82,146 +84,6 @@ def init_sam() -> SAM:
     return sam
 
 
-def segment_jerseys(image, pose_result, sam_model):
-    """Notebook prompts with optional cleanup; keep masks on GPU until return."""
-    if pose_result.keypoints is None or pose_result.keypoints.conf is None:
-        return []
-
-    # Zero-based COCO pose indices; coordinates refer to original image pixels.
-    SHOULDERS = [5, 6]
-    HIPS = [11, 12]
-    KNEES = [13, 14]
-    WRISTS = [9, 10]
-    NOSE = [0]
-    ELBOWS = [7, 8]
-    SLEEVES_TORSO = SHOULDERS + ELBOWS + HIPS
-
-    h, w = image.shape[:2]
-    all_bboxes, all_points, all_labels = [], [], []
-
-    # Preserve original detection indices after rejecting uncertain poses.
-    kept, kept_pts, kept_conf = [], [], []
-
-    # 1) Direct jersey segmentation
-    for row, (points, confidence) in enumerate(
-        zip(
-            pose_result.keypoints.xy.cpu().numpy(),
-            pose_result.keypoints.conf.cpu().numpy(),
-        )
-    ):
-        if (
-            confidence[SLEEVES_TORSO].min() < KEYPOINT_CONFIDENCE
-        ):  # skip low confidence poses
-            continue
-
-        # Include elbows to cover sleeves; pad sideways and above the shoulders.
-        torso_pts = points[SLEEVES_TORSO]
-        tx1, ty1 = torso_pts.min(axis=0)
-        tx2, ty2 = torso_pts.max(axis=0)
-        w_pad = 0.15 * (tx2 - tx1)
-        torso_box = [
-            max(0, tx1 - w_pad),
-            max(0, ty1 - 0.05 * (ty2 - ty1)),
-            min(w, tx2 + w_pad),
-            min(h, ty2),
-        ]
-
-        left_shoulder, right_shoulder = points[SHOULDERS]
-        left_hip, right_hip = points[HIPS]
-        # Positive prompts near the waist complement the two shoulder prompts.
-        left_mid = left_hip * 0.8 + left_shoulder * 0.2
-        right_mid = right_hip * 0.8 + right_shoulder * 0.2
-
-        pos_pts = [
-            left_shoulder.tolist(),
-            right_shoulder.tolist(),
-            left_mid.tolist(),
-            right_mid.tolist(),
-        ]
-        # Negative prompts discourage selecting hands, face, or the lower body.
-        neg_pts = points[WRISTS + NOSE + KNEES].tolist()
-
-        # One group per person: box + include points (1) + exclude points (0).
-        all_bboxes.append(torso_box)
-        all_points.append(pos_pts + neg_pts)
-        all_labels.append([1] * len(pos_pts) + [0] * len(neg_pts))
-
-        kept.append(row)
-        kept_pts.append(points)
-        kept_conf.append(confidence)
-
-    if not all_bboxes:
-        return []
-
-    # Each frame needs a fresh embedding; jersey/person/shorts prompts share it.
-    # Batch the players together to avoid encoding the image once per player.
-    sam_model.predictor.reset_image()
-    sam_model.predictor.set_image(image)
-    result = sam_model.predictor(
-        image, bboxes=all_bboxes, points=all_points, labels=all_labels
-    )[0]
-    if result.masks is None:
-        return []
-    jerseys = result.masks.data.bool()
-    # Boolean masks stay on the GPU: True means the pixel belongs to the jersey.
-    # Skip per-person cleanup if mask and kept-pose counts no longer match.
-    aligned = len(jerseys) == len(kept)
-    if CLIP_TO_PERSON_BOX and aligned and pose_result.boxes is not None:
-        boxes = pose_result.boxes.xyxy[kept].to(jerseys.device)
-        # Broadcast coordinates across [players, height, width] masks. This
-        # rectangle clip is cheaper than predicting another person mask.
-        xs = torch.arange(w, device=jerseys.device)[None, None, :]
-        ys = torch.arange(h, device=jerseys.device)[None, :, None]
-        jerseys &= (xs >= boxes[:, 0, None, None]) & (xs < boxes[:, 2, None, None])
-        jerseys &= (ys >= boxes[:, 1, None, None]) & (ys < boxes[:, 3, None, None])
-
-    # Optional SAM2 pass: intersect jerseys with predicted person silhouettes.
-    # This can refine the rectangle clip, at the cost of another prediction.
-    if USE_PERSON_MASK and aligned and pose_result.boxes is not None:
-        person_boxes = pose_result.boxes.xyxy.cpu().numpy()[kept]
-        person = sam_model.predictor(image, bboxes=person_boxes)[0]
-        if person.masks is not None and len(person.masks.data) == len(jerseys):
-            jerseys &= person.masks.data.bool()
-
-    if SUBTRACT_SHORTS and aligned:
-        # Optional SAM2 pass to remove lower-body spill near the waistband.
-        shorts_boxes, shorts_points, shorts_rows = [], [], []
-        for row, (points, confidence) in enumerate(zip(kept_pts, kept_conf)):
-            if confidence[KNEES].min() < KEYPOINT_CONFIDENCE:
-                continue
-            hips, knees = points[HIPS], points[KNEES]
-            torso_h = hips[:, 1].max() - points[SHOULDERS][:, 1].min()
-            x1 = min(hips[:, 0].min(), knees[:, 0].min())
-            x2 = max(hips[:, 0].max(), knees[:, 0].max())
-            pad = 0.35 * (x2 - x1)
-            y1 = hips[:, 1].max()
-            y2 = max(knees[:, 1].max(), y1 + 0.45 * torso_h)
-            shorts_boxes.append([max(0, x1 - pad), y1, min(w, x2 + pad), min(h, y2)])
-            # Include points 20% and 80% along each hip-to-knee segment.
-            shorts_points.append(
-                [
-                    (hip + f * (knee - hip)).tolist()
-                    for f in (0.2, 0.8)
-                    for hip, knee in zip(hips, knees)
-                ]
-            )
-            shorts_rows.append(row)
-
-        if shorts_boxes:
-            shorts = sam_model.predictor(
-                image,
-                bboxes=shorts_boxes,
-                points=shorts_points,
-                labels=[[1, 1, 1, 1]] * len(shorts_boxes),
-            )[0]
-            if shorts.masks is not None and len(shorts.masks.data) == len(shorts_boxes):
-                # Only players with reliable knees have a shorts prompt. AND
-                # with the inverse shorts mask removes pixels from those rows.
-                jerseys[shorts_rows] &= ~shorts.masks.data.bool()
-    # One batched device-to-host transfer after all GPU mask operations.
-    return list(jerseys.cpu().numpy())
-
-
 def bf16_enabled() -> bool:
     return (
         USE_BF16
@@ -259,7 +121,7 @@ def process_frame(frame, pose_model, sam):
         else nullcontext()
     )
     with precision:
-        jerseys = segment_jerseys(frame, pose, sam)
+        jerseys = segment_jerseys(frame, pose, sam, USE_PERSON_MASK, SUBTRACT_SHORTS)
     synchronize()
     end = perf_counter()
     return jerseys, after_pose - start, end - after_pose
@@ -353,8 +215,7 @@ def main() -> int:
             f"YOLO: {YOLO_MODEL} | SAM2: {SAM_MODEL}\n"
             f"Compile YOLO: {COMPILE_YOLO} | SAM2 encoder: {COMPILE_SAM_ENCODER}\n"
             f"SAM2 precision: {'BF16 mixed' if bf16_enabled() else 'FP32'} | "
-            f"person mask: {USE_PERSON_MASK} | subtract shorts: {SUBTRACT_SHORTS} | "
-            f"bbox clip: {CLIP_TO_PERSON_BOX}\n"
+            f"person mask: {USE_PERSON_MASK} | subtract shorts: {SUBTRACT_SHORTS}\n"
             f"Source: {frame.shape[1]}x{frame.shape[0]}, {source_fps:.2f} FPS",
             flush=True,
         )
