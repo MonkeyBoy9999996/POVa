@@ -48,6 +48,37 @@ accepted. The notebooks import the same helper; start their kernels anywhere
 inside the project. Manually downloaded weights such as `sam3.1_multiplex.pt`
 also belong in `models/`.
 
+## Measured performance
+
+Measured on an RTX 4060 Laptop (8 GB), Ultralytics 8.4.174, torch 2.14.1+cu130,
+with the `video_segmentation.py` defaults (YOLO-pose @320, SAM2.1-t @640, BF16,
+`torch.compile` enabled), warm models, clips decoded from MP4:
+
+| Source | YOLO | SAM2 + masks | Pipeline | Total incl. decode + overlay |
+| --- | --- | --- | --- | --- |
+| 1280x720 | ~10 ms | ~18 ms | ~36 FPS | ~33 FPS |
+| 1920x1080 | ~10 ms | ~25 ms | ~29 FPS | ~26 FPS |
+
+Reproduce with `python video_segmentation.py clip.mp4 --no-display --max-frames 40`.
+`--output` adds MP4 encoding, roughly 12 ms per 720p frame and 25 ms per 1080p
+frame with `mp4v`, so saving a 1080p video is not realtime.
+
+For reference, the notebook settings (YOLO @320, SAM2 @640, BF16, `sam2.1_t`,
+two optional cleanup passes) take ~137 ms per 720p frame on the same laptop,
+about 7 FPS. The earlier notebook benchmark reported 344-1277 ms per image on an
+RTX 3050 Ti, which matches that slower path, not the video script.
+
+`torch.compile` is on by default; without a C compiler for Triton the first
+frame falls back to eager execution.
+
+## Quality on the bundled set
+
+Run notebook cell 5 of `notebooks/yolo_sam2.ipynb` (500-image sweep over
+YOLO × SAM2 × cleanup-combo with timing). It averages coverage and spill over
+matched pairs only, so a missed jersey costs nothing and an unmatched false
+positive is invisible. Ground-truth masks are model-generated, so recall is
+agreement with another segmenter, not human-verified accuracy.
+
 ## Data
 
 `data/` is git-ignored and reproducible from a single public zip - no account,
