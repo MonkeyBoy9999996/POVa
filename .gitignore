@@ -12,3 +12,5 @@ notebooks/soccernet_closeups_*.zip
 notebooks/samples.json
 *.npy
 *.part
+.workshop*
+*.mp4
