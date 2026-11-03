@@ -233,6 +233,27 @@ def segment_players(
     ]
 
 
+def segment_jerseys(
+    image,
+    pose_result: Results,
+    sam_model: SAM,
+    use_person_mask: bool = False,
+    substract_shorts: bool = False,
+) -> list[np.ndarray]:
+    """Backward-compatible wrapper around segment_players.
+
+    Returns a list of boolean jersey masks (one per eligible pose), matching
+    the original notebook interface.
+    """
+    options = SegmentationOptions(
+        keypoint_confidence=0.5,
+        use_person_mask=use_person_mask,
+        subtract_shorts=substract_shorts,
+    )
+    segments = segment_players(image, pose_result, sam_model, options=options)
+    return [seg.mask for seg in segments]
+
+
 @torch.inference_mode()
 def process_image(
     image,
