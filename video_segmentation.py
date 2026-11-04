@@ -25,6 +25,7 @@ import numpy as np
 import torch
 
 from model_paths import MODELS_DIR
+from utils.compositing import composite
 from utils.segment_jerseys import (
     SegmentationOptions,
     process_image,
@@ -108,8 +109,12 @@ def draw_overlay(frame, jerseys, text):
     overlay = frame.copy()
     if jerseys:
         # Union avoids repeatedly darkening pixels where predicted masks overlap.
+        # This is still a preview tint, but it uses the same illumination-aware
+        # compositor as the notebooks (a flat green patch stands in for the kit).
         mask = np.logical_or.reduce(jerseys)
-        overlay[mask] = ((1 - OVERLAY_ALPHA) * overlay[mask] + OVERLAY_ALPHA * np.array([0, 255, 0])).astype(np.uint8)
+        patch = np.empty_like(frame)
+        patch[:] = (0, 255, 0)
+        overlay = composite(overlay, patch, mask, frame, opacity=OVERLAY_ALPHA)
     # Black outlines under white text keep statistics readable on any jersey.
     for row, line in enumerate(text):
         point = (12, 28 + row * 28)
