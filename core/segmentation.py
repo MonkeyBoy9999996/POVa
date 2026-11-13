@@ -189,18 +189,20 @@ def segment_players(
         return []
     jerseys = result.masks.data.bool()
     # Boolean masks stay on the GPU: True means the pixel belongs to the jersey.
-    # Never attach a mask to a guessed player when the predictor loses alignment.
-    if len(jerseys) != len(kept):
-        raise RuntimeError("SAM2 returned a different number of masks than player prompts.")
+    # SAM2 drops prompts whose mask score is <= conf, so it can return fewer
+    # masks than prompts. result.boxes.cls holds each surviving mask's original
+    # prompt index, so masks still map to the right player.
+    prompt_indices = result.boxes.cls.long().cpu().tolist()
+    aligned = len(jerseys) == len(kept)
     # Optional SAM2 pass: intersect jerseys with predicted person silhouettes.
     # This can refine the rectangle clip, at the cost of another prediction.
-    if options.use_person_mask and pose_result.boxes is not None:
+    if aligned and options.use_person_mask and pose_result.boxes is not None:
         person_boxes = pose_result.boxes.xyxy.cpu().numpy()[kept]
         person = sam_model.predictor(image, bboxes=person_boxes)[0]
         if person.masks is not None and len(person.masks.data) == len(jerseys):
             jerseys &= person.masks.data.bool()
 
-    if options.subtract_shorts:
+    if aligned and options.subtract_shorts:
         # Optional SAM2 pass to remove lower-body spill near the waistband.
         shorts_boxes, shorts_points, shorts_rows = [], [], []
         for row, (points, confidence) in enumerate(zip(kept_pts, kept_conf)):
@@ -234,10 +236,10 @@ def segment_players(
     return [
         JerseySegment(
             mask=mask,
-            detection_index=detection_index,
-            keypoints=points.copy(),
+            detection_index=kept[prompt_index],
+            keypoints=kept_pts[prompt_index].copy(),
         )
-        for mask, detection_index, points in zip(masks, kept, kept_pts)
+        for mask, prompt_index in zip(masks, prompt_indices)
     ]
 
 
