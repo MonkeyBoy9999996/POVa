@@ -33,7 +33,6 @@ from core.segmentation import (
 )
 from pkh.overlay import load_logo, overlay_logo
 
-# -------------------------- Editable settings --------------------------
 YOLO_MODEL = "yolo26n-pose.pt"
 SAM_MODEL = "sam2.1_t.pt"
 DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
@@ -42,8 +41,6 @@ SAM_IMGSZ = 640
 KEYPOINT_CONFIDENCE = 0.5
 MIN_MASK_AREA = 3000
 USE_BF16 = True
-
-# -----------------------------------------------------------------------
 
 
 def init_models():

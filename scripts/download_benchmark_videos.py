@@ -52,7 +52,6 @@ FORMAT = (
     "bestvideo[ext=mp4]/best[ext=mp4]/best"
 )
 
-# VUT logo settings.
 VUT_SQUARE_ICON_URL = (
     "https://play-lh.googleusercontent.com/"
     "yOd0DdA59OHkVwZoD65LIhDTPAWAgdIwgf7W-uQznAxqoWH9tNgct7f5GXianfSHwSWQMUbPikGOguyJBbD3Yg"
@@ -97,11 +96,6 @@ def describe(path: Path) -> str:
     cap.release()
     seconds = frames / fps if fps else 0
     return f"{width}x{height}, {frames} frames, {seconds:.1f}s @ {fps:.1f} FPS"
-
-
-# ---------------------------------------------------------------------------
-# VUT logo preparation
-# ---------------------------------------------------------------------------
 
 
 def _extract_square_vut_symbol(image: Image.Image) -> Image.Image:
@@ -149,11 +143,6 @@ def prepare_but_logo(force: bool = False) -> Path:
         return BUT_LOGO_OUT
     except Exception as exc:  # noqa: BLE001 - surface the error
         raise SystemExit(f"Could not prepare VUT logo: {exc}") from exc
-
-
-# ---------------------------------------------------------------------------
-# Video download
-# ---------------------------------------------------------------------------
 
 
 def download_videos(selected: list[str], force: bool = False) -> None:

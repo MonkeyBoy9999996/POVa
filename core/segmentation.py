@@ -112,7 +112,6 @@ def segment_players(
     # Preserve original detection indices after rejecting uncertain poses.
     kept, kept_pts, kept_conf = [], [], []
 
-    # 1) Direct jersey segmentation
     for row, (points, confidence) in enumerate(
         zip(
             pose_result.keypoints.xy.cpu().numpy(),
@@ -168,7 +167,7 @@ def segment_players(
             points[index].tolist() for index in WRISTS + NOSE + KNEES
         ]
 
-        # One group per person: box + include points (1) + exclude points (0).
+        # box + include points (1) + exclude points (0).
         all_bboxes.append(torso_box)
         all_points.append(pos_pts + neg_pts)
         all_labels.append([1] * len(pos_pts) + [0] * len(neg_pts))
@@ -180,8 +179,7 @@ def segment_players(
     if not all_bboxes:
         return []
 
-    # Each frame needs a fresh embedding; jersey/person/shorts prompts share it.
-    # Batch the players together to avoid encoding the image once per player.
+    # One embedding per frame; all players and cleanup prompts reuse it.
     sam_model.predictor.reset_image()
     sam_model.predictor.set_image(image)
     result = sam_model.predictor(image, bboxes=all_bboxes, points=all_points, labels=all_labels)[0]
@@ -194,8 +192,7 @@ def segment_players(
     # prompt index, so masks still map to the right player.
     prompt_indices = result.boxes.cls.long().cpu().tolist()
     aligned = len(jerseys) == len(kept)
-    # Optional SAM2 pass: intersect jerseys with predicted person silhouettes.
-    # This can refine the rectangle clip, at the cost of another prediction.
+    # Optional person-silhouette pass; costs one extra SAM2 prediction.
     if aligned and options.use_person_mask and pose_result.boxes is not None:
         person_boxes = pose_result.boxes.xyxy.cpu().numpy()[kept]
         person = sam_model.predictor(image, bboxes=person_boxes)[0]

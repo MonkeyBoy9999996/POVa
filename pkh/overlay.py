@@ -17,7 +17,6 @@ from core.compositing import illumination_field
 # than derived from the current frame so the logo keeps its own aspect ratio.
 TORSO_HEIGHT_TO_WIDTH = 1.5
 
-# Logo placement, shared by the overlay function.
 LOGO_WIDTH_FRACTION = 0.45   # max logo width as a fraction of shoulder width
 CHEST_FRACTION = 0.30        # chest centre height as fraction of torso height
 

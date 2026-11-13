@@ -41,7 +41,7 @@ def download(url, dest):
 
 def main():
     if DATASET_DIR.is_dir():
-        shutil.rmtree(DATASET_DIR)  # always start from scratch
+        shutil.rmtree(DATASET_DIR)
     DATASET_DIR.mkdir(parents=True)
 
     download(ZIP_URL, ZIP_PATH)
