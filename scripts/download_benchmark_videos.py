@@ -7,8 +7,8 @@ Only the H.264 MP4 video stream is fetched so OpenCV decodes it directly and no
 ffmpeg merge is needed. Each file is verified with ``ffprobe`` after download.
 Clips are written to ``data/input_videos/<name>.mp4``:
 
-    python download_benchmark_videos.py
-    python download_benchmark_videos.py --only salah --force
+    python scripts/download_benchmark_videos.py
+    python scripts/download_benchmark_videos.py --only salah --force
 
 VUT logo
 --------
@@ -34,7 +34,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "data"
 INPUT_DIR = DATA_DIR / "input_videos"
 ASSETS_DIR = DATA_DIR / "assets"
@@ -327,7 +327,7 @@ def main() -> None:
                 print(f"  {path.relative_to(PROJECT_ROOT)}  ({describe(path)})")
         print(
             "\nRender one with:\n"
-            "  python overlay_video.py data/input_videos/ronaldo.mp4 --mode logo",
+            "  python pkh/overlay_video.py data/input_videos/ronaldo.mp4",
             flush=True,
         )
 

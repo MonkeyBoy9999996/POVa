@@ -7,7 +7,7 @@ data/soccernet_closeups_998/annotations.json plus its images/ and masks/; the
 layout is described in README.md. Other datasets can live next to it in data/,
 this script only touches its own folder.
 
-Run:  python load_data.py
+Run:  python scripts/download_dataset.py
 """
 
 import shutil
@@ -16,9 +16,9 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATASET_NAME = "soccernet_closeups_998"
-DATASET_DIR = HERE / "data" / DATASET_NAME
+DATASET_DIR = PROJECT_ROOT / "data" / DATASET_NAME
 ZIP_NAME = "soccernet_closeups_998.zip"
 ZIP_URL = ("https://huggingface.co/datasets/MonkeyBoy999/soccernet_closeups_998"
            f"/resolve/main/{ZIP_NAME}")

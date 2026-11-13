@@ -15,7 +15,7 @@ import torch
 from ultralytics import SAM, YOLO
 from ultralytics.engine.results import Results
 
-from model_paths import model_path
+from core.paths import model_path
 
 
 @dataclass(frozen=True)

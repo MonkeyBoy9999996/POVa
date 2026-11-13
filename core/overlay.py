@@ -1,10 +1,10 @@
 """Torso geometry and compositing for jersey and chest-logo overlays.
 
-Used by ``overlay_video.py`` and available to the overlay notebooks.  Images
+Used by ``pkh/overlay_video.py`` and available to the overlay notebooks.  Images
 are uint8 BGR, masks are boolean ``[H, W]`` arrays, and all coordinates are in
 original image pixels.  The two public entry points are :func:`overlay_jersey`
 (replace the whole shirt with a texture) and :func:`overlay_logo` (project a
-logo onto the chest).  Both reuse :mod:`utils.compositing` for
+logo onto the chest).  Both reuse :mod:`core.compositing` for
 illumination-aware alpha blending and only touch the player's bounding box.
 """
 
@@ -15,7 +15,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from utils.compositing import composite, illumination_field
+from core.compositing import composite, illumination_field
 
 # COCO pose indices used by the torso quad and logo projection.
 SHOULDERS = [5, 6]

@@ -16,3 +16,5 @@ notebooks/samples.json
 *.mp4
 *.png
 !assets/textures/**/*.png
+outputs/*
+!outputs/.gitkeep

@@ -2,13 +2,13 @@
 """Preview YOLO + SAM2 jersey masks on every video frame, as fast as possible.
 
 Run with the project's Python environment:
-    python video_segmentation.py /path/to/video.mp4
-    python video_segmentation.py /path/to/video.mp4 --output masked.mp4
-    python video_segmentation.py /path/to/video.mp4 --no-display --max-frames 30
+    python scripts/preview_segmentation.py /path/to/video.mp4
+    python scripts/preview_segmentation.py /path/to/video.mp4 --output masked.mp4
+    python scripts/preview_segmentation.py /path/to/video.mp4 --no-display --max-frames 30
 
 Edit the settings below to select models, inference sizes, or compilation.
 Frames are processed independently using ``segment_jerseys`` from
-``utils/segment_jerseys.py`` (shared with the notebook). There is no tracking,
+``core/segmentation.py`` (shared with the notebook). There is no tracking,
 temporal smoothing, frame skipping, or playback FPS cap.
 Optional output uses the input video's FPS, independently of processing speed.
 """
@@ -16,27 +16,32 @@ Optional output uses the input video's FPS, independently of processing speed.
 from __future__ import annotations
 
 import argparse
+import sys
 from collections import deque
 from pathlib import Path
 from time import perf_counter
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 import cv2
 import numpy as np
 import torch
 
-from model_paths import MODELS_DIR
-from utils.compositing import composite
-from utils.segment_jerseys import (
+from core.paths import MODELS_DIR
+from core.compositing import composite
+from core.segmentation import (
     SegmentationOptions,
     process_image,
 )
-from utils.segment_jerseys import (
+from core.segmentation import (
     bf16_enabled as supports_bf16,
 )
-from utils.segment_jerseys import (
+from core.segmentation import (
     init_sam as load_sam,
 )
-from utils.segment_jerseys import (
+from core.segmentation import (
     init_yolo as load_yolo,
 )
 

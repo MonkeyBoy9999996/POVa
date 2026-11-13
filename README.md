@@ -1,19 +1,25 @@
-# POVa: Automatic Soccer Jersey Segmentation and Texture Replacement
+# POVa: Chest-Logo Compositing on Football Players
 
 Students: Samuel Ján Mucha, Samuel Kiszka
 
-Automated pipeline to isolate player jerseys in broadcast soccer footage and
-composite custom designs / sponsor logos onto them. Scope: close-up shots and
-player celebration sequences.
+Three non-generative geometric approaches for placing a single university logo
+(`data/assets/but_logo.png`) on the front chest of football players in broadcast
+celebration clips:
 
-Current pipeline: pretrained YOLO-Pose -> keypoint-prompted SAM2 jersey masks.
-`video_segmentation.py` previews or saves masks for every video frame.
-`notebooks/logo_wrap.ipynb` places a logo on a still-image jersey using torso-based
-perspective projection, alpha clipping and blending. Tracking and temporally
-stable logo placement in video remain future work.
+| Method | Status | Approach |
+|---|---|---|
+| `pkh` | Implemented | YOLO-Pose keypoints + SAM 2.1 jersey masks + planar torso homography |
+| `sapiens2` | Scaffold | Sapiens2-0.4B `Upper_Clothing` segmentation + dense 2.5D surface pointmap |
+| `sam3d` | Scaffold | SAM 3D Body mesh reconstruction + canonical torso `(U, V)` UV mapping |
+
+All methods use the same five clips in `data/input_videos/`, the same logo, and
+the shared illumination-aware compositing in `core/compositing.py`. The
+`sapiens2` and `sam3d` entrypoints currently validate the CLI and exit with a
+clear "not implemented yet" message.
 
 Segmentation is evaluated on the curated SoccerNet subset using SAM 3.1-generated
 reference masks. These are teacher predictions, not human-verified ground truth.
+Final video quality is evaluated qualitatively by human evaluators.
 See `pova_proposal.pdf` for the project scope.
 
 ## Setup
@@ -26,34 +32,35 @@ pip install -r requirements.txt
 ```
 
 Core libraries: `numpy`, `pandas`, `matplotlib`, `scikit-learn`,
-`opencv-python`, `ultralytics` (+ `jupyter`, `ipykernel` to run the notebook).
+`opencv-python`, `ultralytics` (+ `jupyter`, `ipykernel` to run the notebooks).
 
 ## Model weights
 
-All inference checkpoints (`.pt` and `.pth`) live in `models/` at the project root.
-The shared `model_paths.py` helper anchors paths to its own location, so changing
-working directories does not trigger another download. Existing checkpoints are
-reused; missing public Ultralytics checkpoints download into `models/`.
-Weights remain excluded from Git. Training checkpoints stay under `runs/`.
+All inference checkpoints (`.pt` and `.pth`) live in `models/` at the project
+root. The shared `core/paths.py` helper anchors paths to its own location, so
+changing working directories does not trigger another download. Existing
+checkpoints are reused; missing public Ultralytics checkpoints download into
+`models/`. Weights remain excluded from Git. Training checkpoints stay under
+`runs/`.
 
 ```python
-from model_paths import model_path
+from core.paths import model_path
 from ultralytics import YOLO, SAM
 
 pose = YOLO(model_path("yolo26n-pose.pt"))
 sam = SAM(model_path("sam2.1_t.pt"))
 ```
 
-Set `YOLO_MODEL` and `SAM_MODEL` to filenames in `video_segmentation.py`.
-For custom weights, explicit absolute paths or project-relative paths are also
-accepted. The notebooks import the same helper; start their kernels anywhere
-inside the project. Manually downloaded weights such as `sam3.1_multiplex.pt`
-also belong in `models/`.
+Set `YOLO_MODEL` and `SAM_MODEL` to filenames in `pkh/overlay_video.py` or
+`scripts/preview_segmentation.py`. For custom weights, explicit absolute paths
+or project-relative paths are also accepted. The notebooks import the same
+helper; start their kernels anywhere inside the project. Manually downloaded
+weights such as `sam3.1_multiplex.pt` also belong in `models/`.
 
 ## Measured performance
 
-Measured gpus described in the table below, Ultralytics 8.4.174, torch 2.14.1+cu130,
-with the `video_segmentation.py` defaults (YOLO-pose @320, SAM2.1-t @640, BF16,
+Measured GPUs described below, Ultralytics 8.4.174, torch 2.14.1+cu130, with the
+`scripts/preview_segmentation.py` defaults (YOLO-pose @320, SAM2.1-t @640, BF16,
 `torch.compile` enabled), warm models, clips decoded from MP4:
 
 GPUs:
@@ -64,12 +71,12 @@ GPUs:
 
 Results:
 | GPU  | Source    | YOLO   | SAM2 + masks | Pipeline | Total incl. decode + overlay |
-|------|-------    | ---    | ---          | ---      | ---     |
+|------|-----------|--------|--------------|----------|------------------------------|
 | gpu1 | 1280x720  | ~10 ms | ~18 ms       | ~36 FPS  | ~33 FPS |
 | gpu1 | 1920x1080 | ~10 ms | ~25 ms       | ~29 FPS  | ~26 FPS |
 | gpu2 | 1920x1080 | ~28 ms | ~74 ms       | ~9.7 FPS | ~6.4 FPS |
 
-Reproduce with `python video_segmentation.py clip.mp4 --no-display --max-frames 40`.
+Reproduce with `python scripts/preview_segmentation.py clip.mp4 --no-display --max-frames 40`.
 `--output` adds MP4 encoding, roughly 12 ms per 720p frame and 25 ms per 1080p
 frame with `mp4v`, so saving a 1080p video is not realtime.
 
@@ -79,10 +86,84 @@ about 7 FPS. The earlier notebook benchmark reported 344-1277 ms per image on an
 RTX 3050 Ti, which matches that slower path, not the video script.
 
 `torch.compile` is on by default and requires a working PyTorch/Triton compiler
-toolchain. If unavailable, set `COMPILE_YOLO=False` and
-`COMPILE_SAM_ENCODER=False` in the video script. Loading and warmup are excluded
-from reported FPS. Saved videos use the source FPS even when rendering is slower;
-the OpenCV writer does not preserve audio.
+toolchain. If unavailable, set `COMPILE=False` in `pkh/overlay_video.py` or
+`COMPILE_YOLO=False` and `COMPILE_SAM_ENCODER=False` in the preview script.
+Loading and warmup are excluded from reported FPS. Saved videos use the source
+FPS even when rendering is slower; the OpenCV writer does not preserve audio.
+
+## Shared code
+
+`core/segmentation.py` is the single shared implementation for model loading,
+YOLO-derived SAM2 prompts, optional person/shorts cleanup, mixed precision and
+timed image inference. The SAM2 notebook, preview script and `pkh` video script
+import it; no segmentation algorithm is duplicated in their cells or loops.
+
+- `SegmentationOptions` selects the confidence threshold and cleanup passes.
+- `process_image(...)` returns an `ImageSegmentation`: pose detections, jersey
+  records, masks and synchronized YOLO/SAM2 timings.
+- Each `JerseySegment` retains its original detection index, mask, bounding box,
+  keypoints, confidences and shoulder/hip `torso_points` for logo placement.
+
+`core/overlay.py` contains the planar torso geometry and logo projection;
+`core/compositing.py` contains the illumination-aware alpha blending shared by
+all methods; `core/paths.py` resolves project, data and model paths.
+
+Model filenames, input sizes, cleanup, precision and compilation remain editable
+near the top of each notebook/script. The video defaults use 320/640 input sizes,
+BF16 and direct masks. The SAM2 demo/benchmark uses 320/640 with its configured
+cleanup flags; the logo notebook retains its 640/1024 quality-oriented setup.
+
+Run `notebooks/logo_wrap.ipynb` from top to bottom. Set `IMAGE_PATH` and optionally
+`JERSEY_INDEX`; it produces `jersey_mask`, `jersey_rgba`, `selected_jersey` and
+`torso_points`, then places `data/assets/but_logo.png` on the chest. The logo
+keeps its original proportions on a fixed reference torso before perspective
+projection. `LOGO_WIDTH_FRACTION` caps the projected width at half the shoulder
+distance; `CHEST_FRACTION` controls placement and `TORSO_HEIGHT_TO_WIDTH` the
+assumed reference proportions. The final RGB image is `composited_rgb`.
+
+## Video overlay
+
+The five benchmark clips download into `data/input_videos/`:
+
+```bash
+python scripts/download_benchmark_videos.py
+python scripts/download_benchmark_videos.py --only salah --force
+```
+
+Render one clip with the implemented baseline:
+
+```bash
+python pkh/overlay_video.py data/input_videos/ronaldo.mp4 \
+    --output outputs/ronaldo_pkh.mp4
+```
+
+The CLI is intentionally minimal: an input video and an optional `--output`.
+The logo is shared and hardcoded to `data/assets/but_logo.png`. Use `--help` for
+the exact arguments. Outputs are git-ignored; `outputs/` starts empty.
+
+The `sapiens2` and `sam3d` scaffolds expose the same CLI:
+
+```bash
+python sapiens2/overlay_video.py data/input_videos/ronaldo.mp4 \
+    --output outputs/ronaldo_sapiens2.mp4
+python sam3d/overlay_video.py data/input_videos/ronaldo.mp4 \
+    --output outputs/ronaldo_sam3d.mp4
+```
+
+They currently print a not-implemented message and exit. Once implemented, they
+will load their checkpoints from `models/` through `core/paths.model_path`.
+
+Regenerate all five `pkh` outputs with a simple loop:
+
+```bash
+for clip in ronaldo bellingham bellingham_vazquez salah lewandowski; do
+    python pkh/overlay_video.py "data/input_videos/${clip}.mp4" \
+        --output "outputs/${clip}_pkh.mp4"
+done
+```
+
+Use the same loop with `sapiens2/overlay_video.py` or `sam3d/overlay_video.py`
+once those methods are implemented.
 
 ## Quality on the bundled set
 
@@ -92,83 +173,11 @@ matched pairs only, so a missed jersey costs nothing and an unmatched false
 positive is invisible. Ground-truth masks are model-generated, so recall is
 agreement with another segmenter, not human-verified accuracy.
 
-## Shared segmentation and logo notebook
-
-`utils/segment_jerseys.py` is the single shared implementation for model loading,
-YOLO-derived SAM2 prompts, optional person/shorts cleanup, mixed precision and
-timed image inference. The SAM2 notebook, video script and logo notebook import
-it; no segmentation algorithm is duplicated in their cells or loops.
-
-- `SegmentationOptions` selects the confidence threshold and cleanup passes.
-- `process_image(...)` returns an `ImageSegmentation`: pose detections, jersey
-  records, masks and synchronized YOLO/SAM2 timings.
-- Each `JerseySegment` retains its original detection index, mask, bounding box,
-  keypoints, confidences and shoulder/hip `torso_points` for logo placement.
-
-Model filenames, input sizes, cleanup, precision and compilation remain editable
-near the top of each notebook/script. The video defaults use 320/640 input sizes,
-BF16 and direct masks. The SAM2 demo/benchmark uses 320/640 with its configured
-cleanup flags; the logo notebook retains its 640/1024 quality-oriented setup.
-
-Run `notebooks/logo_wrap.ipynb` from top to bottom. Set `IMAGE_PATH` and optionally
-`JERSEY_INDEX`; it produces `jersey_mask`, `jersey_rgba`, `selected_jersey` and
-`torso_points`, then places `data/but_logo.png` on the chest. The logo keeps its
-original proportions on a fixed reference torso before perspective projection.
-`LOGO_WIDTH_FRACTION` caps the projected width at half the shoulder distance;
-`CHEST_FRACTION` controls placement and `TORSO_HEIGHT_TO_WIDTH` the assumed
-reference proportions. The final RGB image is `composited_rgb`.
-
-CPU-only regression checks (no model downloads):
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-Video examples:
-
-```bash
-python video_segmentation.py data/videos/video.webm --no-display --max-frames 30
-python video_segmentation.py data/videos/video.webm --no-display --output data/videos/video_masked.mp4
-```
-
 The SAM2 benchmark retains its 500-image, 5 YOLO x 4 SAM2 x 4 cleanup sweep.
 Results are saved to `notebooks/yolo_sam_res.npy` independently of the kernel's
 working directory. Older three-dimensional results must be regenerated before
 plotting the cleanup comparisons. First inference may include startup overhead;
 use a warmed-up run for steady-state performance comparisons.
-
-## Video overlay
-
-Three short 1080p clips used for the overlay benchmarks download into `data/`:
-
-```bash
-python download_benchmark_videos.py                  # ronaldo, messi, mbappe
-python download_benchmark_videos.py --only messi --force
-```
-
-`download_textures.py` crops six realistic jersey textures out of CC-licensed
-photographs of real shirts on Wikimedia Commons into
-`assets/textures/jerseys/` and draws the demo crest
-`assets/textures/logos/pova_fc.png`. Sources and licenses are listed in
-`assets/textures/SOURCES.md`.
-
-Render one clip:
-
-```bash
-# Replace the whole shirt with a texture
-python overlay_video.py data/ronaldo.mp4 --mode jersey \
-    --texture assets/textures/jerseys/green_sash.png --output jersey.mp4
-
-# Project a logo onto the chest
-python overlay_video.py data/ronaldo.mp4 --mode logo \
-    --texture assets/textures/logos/pova_fc.png --output logo.mp4
-```
-
-Use `--no-display` for headless runs and `--max-frames N` for a quick check.
-`--no-cleanup` disables the person-mask and shorts SAM2 passes when speed
-matters more than mask precision; `--alpha` controls the blend. The shared
-torso geometry and compositing live in `utils/overlay.py`. Close-ups whose hips
-fall outside the frame still segment from the upper body.
 
 ## Data
 
@@ -176,7 +185,7 @@ fall outside the frame still segment from the upper body.
 no password, no gating:
 
 ```bash
-python load_data.py
+python scripts/download_dataset.py
 ```
 
 Every run wipes `data/soccernet_closeups_998/`, downloads
@@ -207,6 +216,14 @@ so every record carries its own `width`/`height`.
 
 ```text
 data/
+  assets/
+    but_logo.png                 # shared 512x512 VUT logo
+  input_videos/
+    ronaldo.mp4
+    bellingham.mp4
+    bellingham_vazquez.mp4
+    salah.mp4
+    lewandowski.mp4
   soccernet_closeups_998/
     annotations.json             # {"images": [ ...998 records... ]}, 29 MB
     images/0000.png ... 0997.png # the frames
@@ -263,8 +280,21 @@ One record per frame in `annotations.json`:
 1-3 download and select the frames, cell 5 segments the jerseys, cell 7 packs the
 zip that is uploaded to Hugging Face.
 
-### Known limits (do not over-claim)
+## Archive
 
+Legacy notebooks are kept for reference under `archive/notebooks/`:
+
+- `jersey_overlay.ipynb` - full-jersey texture replacement demo.
+- `yolo_sam.ipynb` - early SAM(1) experiment.
+- `pipeline_progress.ipynb` - project progress notes.
+
+They are historical and may still reference pre-refactor module paths.
+
+## Known limits (do not over-claim)
+
+- The current `pkh` logo compositor paints every segmented jersey that passes
+  the mask-size check. Back-facing players are not filtered yet; adding a
+  front-facing check is a planned fix.
 - The masks are model-generated (a teacher for knowledge distillation), not
   hand-checked; at confidence 0.5 a crowded wide replay can still pick up a
   background shirt.

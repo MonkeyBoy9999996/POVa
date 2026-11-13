@@ -1,8 +1,9 @@
 """Project-wide model checkpoint paths, independent of the working directory."""
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 MODELS_DIR = PROJECT_ROOT / "models"
+DEFAULT_LOGO = PROJECT_ROOT / "data" / "assets" / "but_logo.png"
 
 
 def model_path(name: str | Path) -> str:

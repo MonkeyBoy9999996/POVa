@@ -3,7 +3,7 @@
 
 Run with the project's Python environment:
 
-    python overlay_video.py data/input_videos/ronaldo.mp4
+    python pkh/overlay_video.py data/input_videos/ronaldo.mp4
 
 The VUT ``T`` symbol from ``data/assets/but_logo.png`` is projected onto the
 chest of the segmented player using the torso quad.  Takes a single argument:
@@ -15,24 +15,27 @@ from __future__ import annotations
 import argparse
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from time import perf_counter
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 import cv2
 import numpy as np
 import torch
 
-from model_paths import MODELS_DIR
-from utils.overlay import load_logo, overlay_logo
-from utils.segment_jerseys import (
+from core.paths import DEFAULT_LOGO, MODELS_DIR
+from core.overlay import load_logo, overlay_logo
+from core.segmentation import (
     SegmentationOptions,
     bf16_enabled as supports_bf16,
     init_sam as load_sam,
     init_yolo as load_yolo,
     process_image,
 )
-
-ROOT = Path(__file__).resolve().parent
 
 # -------------------------- Editable settings --------------------------
 YOLO_MODEL = "yolo26n-pose.pt"
@@ -47,7 +50,6 @@ COMPILE = True
 COMPILE_MODE = "default"
 WARMUP_RUNS = 2
 
-DEFAULT_LOGO = ROOT / "data" / "assets" / "but_logo.png"
 # -----------------------------------------------------------------------
 
 FFMPEG_STATIC = Path("/tmp/opencode/ffmpeg-7.0.2-amd64-static/ffmpeg")
@@ -211,7 +213,7 @@ def main() -> int:
 
         print(
             f"Input: {args.video}\nDevice: {DEVICE}\nModels directory: {MODELS_DIR}\n"
-            f"Mode: logo | texture: {DEFAULT_LOGO}\n"
+            f"Mode: logo | asset: {DEFAULT_LOGO}\n"
             f"YOLO: {YOLO_MODEL} | SAM2: {SAM_MODEL}\n"
             f"YOLO imgsz: {YOLO_IMGSZ} | SAM2 imgsz: {SAM_IMGSZ} | "
             f"compile: {COMPILE} | BF16: {bf16_enabled()} | cleanup: True\n"
