@@ -137,6 +137,39 @@ working directory. Older three-dimensional results must be regenerated before
 plotting the cleanup comparisons. First inference may include startup overhead;
 use a warmed-up run for steady-state performance comparisons.
 
+## Video overlay
+
+Three short 1080p clips used for the overlay benchmarks download into `data/`:
+
+```bash
+python download_benchmark_videos.py                  # ronaldo, messi, mbappe
+python download_benchmark_videos.py --only messi --force
+```
+
+`download_textures.py` crops six realistic jersey textures out of CC-licensed
+photographs of real shirts on Wikimedia Commons into
+`assets/textures/jerseys/` and draws the demo crest
+`assets/textures/logos/pova_fc.png`. Sources and licenses are listed in
+`assets/textures/SOURCES.md`.
+
+Render one clip:
+
+```bash
+# Replace the whole shirt with a texture
+python overlay_video.py data/ronaldo.mp4 --mode jersey \
+    --texture assets/textures/jerseys/green_sash.png --output jersey.mp4
+
+# Project a logo onto the chest
+python overlay_video.py data/ronaldo.mp4 --mode logo \
+    --texture assets/textures/logos/pova_fc.png --output logo.mp4
+```
+
+Use `--no-display` for headless runs and `--max-frames N` for a quick check.
+`--no-cleanup` disables the person-mask and shorts SAM2 passes when speed
+matters more than mask precision; `--alpha` controls the blend. The shared
+torso geometry and compositing live in `utils/overlay.py`. Close-ups whose hips
+fall outside the frame still segment from the upper body.
+
 ## Data
 
 `data/` is git-ignored and reproducible from a single public zip - no account,

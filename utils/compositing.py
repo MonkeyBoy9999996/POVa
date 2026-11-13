@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 
-def illumination_field(reference, mask, sigma=25.0, lo=0.55, hi=1.6):
+def illumination_field(reference, mask, sigma=25.0, lo=0.55, hi=1.6, bounds=None):
     """Return the low-frequency brightness of ``reference``, normalized in ``mask``.
 
     Parameters
@@ -28,17 +28,38 @@ def illumination_field(reference, mask, sigma=25.0, lo=0.55, hi=1.6):
         (shadows, highlights) and discard fabric detail.
     lo, hi : float
         Clamp range for the returned multiplier.
+    bounds : (y1, y2, x1, x2), optional
+        Only evaluate this half-open image region.  The blur is computed on the
+        region plus a ``3 * sigma`` halo, which covers the kernel radius, so the
+        result matches a full-frame blur while touching far fewer pixels.  The
+        returned field then covers just the region.
 
     Returns
     -------
     (H, W) float32 field with values in ``[lo, hi]``.
     """
-    gray = cv2.cvtColor(reference, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
-    field = cv2.GaussianBlur(gray, (0, 0), sigma)
-    inside = mask.astype(bool)
+    if bounds is None:
+        gray = cv2.cvtColor(reference, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
+        field = cv2.GaussianBlur(gray, (0, 0), sigma)
+        inside = mask.astype(bool)
+        if inside.any():
+            field = field / (float(field[inside].mean()) + 1e-6)
+        return np.clip(field, lo, hi)
+
+    height, width = reference.shape[:2]
+    y1, y2, x1, x2 = (int(value) for value in bounds)
+    halo = int(np.ceil(3.0 * sigma))
+    ey1, ey2 = max(0, y1 - halo), min(height, y2 + halo)
+    ex1, ex2 = max(0, x1 - halo), min(width, x2 + halo)
+    gray = (
+        cv2.cvtColor(reference[ey1:ey2, ex1:ex2], cv2.COLOR_BGR2GRAY).astype(np.float32)
+        / 255.0
+    )
+    blurred = cv2.GaussianBlur(gray, (0, 0), sigma)[y1 - ey1 : y2 - ey1, x1 - ex1 : x2 - ex1]
+    inside = mask[y1:y2, x1:x2].astype(bool)
     if inside.any():
-        field = field / (float(field[inside].mean()) + 1e-6)
-    return np.clip(field, lo, hi)
+        blurred = blurred / (float(blurred[inside].mean()) + 1e-6)
+    return np.clip(blurred, lo, hi)
 
 
 def composite(
@@ -49,6 +70,7 @@ def composite(
     *,
     alpha=None,
     illum_mask=None,
+    illumination=None,
     feather=4.0,
     erode=2,
     opacity=1.0,
@@ -76,6 +98,9 @@ def composite(
     illum_mask : (H, W) bool or uint8, optional
         Region used to normalize illumination.  Defaults to ``mask``.  For a
         logo, pass the full jersey mask so normalization is stable.
+    illumination : (H, W) float32, optional
+        Precomputed field matching ``canvas``; use when compositing several
+        crops from the same frame so the light field is only filtered once.
     feather : float
         Gaussian sigma for the mask edge when ``alpha`` is not given.
     erode : int
@@ -98,7 +123,11 @@ def composite(
             alpha = alpha / peak
 
     alpha = np.clip(alpha.astype(np.float32) * float(opacity), 0.0, 1.0)
-    field = illumination_field(reference, mask if illum_mask is None else illum_mask)
+    field = (
+        illumination_field(reference, mask if illum_mask is None else illum_mask)
+        if illumination is None
+        else illumination
+    )
     lit = np.clip(patch.astype(np.float32) * field[..., None], 0, 255)
     out = canvas.astype(np.float32) * (1.0 - alpha[..., None]) + lit * alpha[..., None]
     return np.clip(out, 0, 255).astype(np.uint8)

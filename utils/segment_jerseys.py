@@ -112,7 +112,7 @@ def segment_players(
     WRISTS = [9, 10]
     NOSE = [0]
     ELBOWS = [7, 8]
-    SLEEVES_TORSO = SHOULDERS + ELBOWS + HIPS
+    SLEEVES_TORSO = SHOULDERS + ELBOWS
 
     h, w = image.shape[:2]
     all_bboxes, all_points, all_labels = [], [], []
@@ -130,8 +130,23 @@ def segment_players(
         if confidence[SLEEVES_TORSO].min() < options.keypoint_confidence:  # skip low confidence poses
             continue
 
+        points = points.copy()
+        hips_ok = confidence[HIPS].min() >= options.keypoint_confidence
+        if hips_ok:
+            hips = points[HIPS]
+        else:
+            # Close-up shots often crop the hips (or the detector loses them).
+            # Keep the upper-body pose instead of dropping the player entirely,
+            # and estimate a hip line from the shoulder width so the jersey
+            # prompt still covers the visible torso down to the frame edge.
+            shoulder_width = float(np.linalg.norm(points[6] - points[5]))
+            if not np.isfinite(shoulder_width) or shoulder_width <= 1.0:
+                continue
+            hips = points[SHOULDERS] + np.float32([0.0, 1.15 * shoulder_width])
+            points[HIPS] = hips
+
         # Include elbows to cover sleeves; pad sideways and above the shoulders.
-        torso_pts = points[SLEEVES_TORSO]
+        torso_pts = np.vstack([points[SHOULDERS], points[ELBOWS], hips])
         tx1, ty1 = torso_pts.min(axis=0)
         tx2, ty2 = torso_pts.max(axis=0)
         w_pad = 0.15 * (tx2 - tx1)
@@ -143,7 +158,7 @@ def segment_players(
         ]
 
         left_shoulder, right_shoulder = points[SHOULDERS]
-        left_hip, right_hip = points[HIPS]
+        left_hip, right_hip = hips
         # Positive prompts near the waist complement the two shoulder prompts.
         left_mid = left_hip * 0.8 + left_shoulder * 0.2
         right_mid = right_hip * 0.8 + right_shoulder * 0.2
@@ -155,7 +170,11 @@ def segment_players(
             right_mid.tolist(),
         ]
         # Negative prompts discourage selecting hands, face, or the lower body.
-        neg_pts = points[WRISTS + NOSE + KNEES].tolist()
+        # Keep a fixed count (hands + face + knees) so all prompt groups have
+        # the same length and can be batched into one SAM2 tensor.
+        neg_pts = [
+            points[index].tolist() for index in WRISTS + NOSE + KNEES
+        ]
 
         # One group per person: box + include points (1) + exclude points (0).
         all_bboxes.append(torso_box)
