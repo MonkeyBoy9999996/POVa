@@ -225,7 +225,7 @@ def main() -> None:
                 print(f"  {path.relative_to(PROJECT_ROOT)}  ({describe(path)})")
         print(
             "\nRender one with:\n"
-            "  python pkh/overlay_video.py data/input_videos/ronaldo.mp4",
+            "  python pkh/overlay_video.py data/input_videos/ronaldo.mp4 /tmp/ronaldo_pkh.mp4",
             flush=True,
         )
 

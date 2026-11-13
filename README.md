@@ -14,7 +14,7 @@ celebration clips:
 
 All methods use the same five clips in `data/input_videos/`, the same logo, and
 the shared illumination-aware compositing in `core/compositing.py`. The
-`sapiens2` and `sam3d` entrypoints currently validate the CLI and exit with a
+`sapiens2` and `sam3d` entrypoints parse the same two-argument CLI and exit with a
 clear "not implemented yet" message.
 
 Segmentation is evaluated on the curated SoccerNet subset using SAM 3.1-generated
@@ -73,10 +73,10 @@ segmentation algorithm is duplicated in their cells or loops.
 `core/compositing.py` contains the illumination-aware alpha blending shared by
 all methods; `core/paths.py` resolves project, data and model paths.
 
-Model filenames, input sizes, cleanup, precision and compilation remain editable
+Model filenames, input sizes, cleanup and precision remain editable
 near the top of each script. The video defaults use 320/640 input sizes,
-BF16 and direct masks. The logo notebook retains its 640/1024 quality-oriented
-setup.
+BF16 and person+shorts cleanup. The logo notebook retains its
+640/1024 quality-oriented setup.
 
 Run `notebooks/logo_wrap.ipynb` from top to bottom. Set `IMAGE_PATH` and optionally
 `JERSEY_INDEX`; it produces `jersey_mask`, `jersey_rgba`, `selected_jersey` and
@@ -98,32 +98,28 @@ python scripts/download_benchmark_videos.py --only salah --force
 Render one clip with the implemented baseline:
 
 ```bash
-python pkh/overlay_video.py data/input_videos/ronaldo.mp4 \
-    --output outputs/ronaldo_pkh.mp4
+python pkh/overlay_video.py data/input_videos/ronaldo.mp4 /tmp/ronaldo_pkh.mp4
 ```
 
-The CLI is intentionally minimal: an input video and an optional `--output`.
-The logo is shared and hardcoded to `data/assets/but_logo.png`. Use `--help` for
-the exact arguments. Outputs are git-ignored; `outputs/` starts empty.
+The CLI takes exactly two positional arguments: the input video and the output
+video to write. Existing outputs are overwritten. The logo is shared and
+hardcoded to `data/assets/but_logo.png`. Use `--help` for the exact arguments.
+Outputs are git-ignored; `outputs/` starts empty. The writer uses MPEG-4 Part 2
+(`mp4v`) at source FPS and does not preserve audio.
 
 The `sapiens2` and `sam3d` scaffolds expose the same CLI:
 
 ```bash
-python sapiens2/overlay_video.py data/input_videos/ronaldo.mp4 \
-    --output outputs/ronaldo_sapiens2.mp4
-python sam3d/overlay_video.py data/input_videos/ronaldo.mp4 \
-    --output outputs/ronaldo_sam3d.mp4
+python sapiens2/overlay_video.py data/input_videos/ronaldo.mp4 /tmp/ronaldo_sapiens2.mp4
+python sam3d/overlay_video.py data/input_videos/ronaldo.mp4 /tmp/ronaldo_sam3d.mp4
 ```
 
-They currently print a not-implemented message and exit. Once implemented, they
-will load their checkpoints from `models/` through `core/paths.model_path`.
+They currently print a not-implemented message and exit without writing an output file.
 
 Regenerate all five `pkh` outputs with a simple loop:
 
 ```bash
-for clip in ronaldo bellingham bellingham_vazquez salah lewandowski; do
-    python pkh/overlay_video.py "data/input_videos/${clip}.mp4" \
-        --output "outputs/${clip}_pkh.mp4"
+    python pkh/overlay_video.py "data/input_videos/${clip}.mp4" "/tmp/${clip}_pkh.mp4"
 done
 ```
 
@@ -146,8 +142,8 @@ use a warmed-up run for steady-state performance comparisons.
 
 ## Data
 
-`data/` is git-ignored and reproducible from a single public zip - no account,
-no password, no gating:
+`data/soccernet_closeups_998/` is git-ignored and reproducible from a single
+public zip - no account, no password, no gating:
 
 ```bash
 python scripts/download_dataset.py
@@ -159,7 +155,8 @@ unpacks it into that folder and deletes the zip again. There is no marker file
 and nothing to skip, the script always rebuilds the dataset from scratch
 (~1.4 GB unpacked). It uses only the standard library; every dataset gets its own
 folder under `data/`, so further loaders can sit next to this one and never touch
-it.
+it. `data/assets/but_logo.png` and `data/input_videos/` are produced separately
+by `scripts/download_benchmark_videos.py`.
 
 ### What the dataset is
 
@@ -242,8 +239,8 @@ One record per frame in `annotations.json`:
   better scoring one keeps the pixels.
 
 `notebooks/prepare_dataset.ipynb` is the notebook that builds all of this: cells
-1-3 download and select the frames, cell 5 segments the jerseys, cell 7 packs the
-zip that is uploaded to Hugging Face.
+1-3 download and select the frames, cell 6 segments the jerseys with SAM 3.1,
+and cell 8 packs the zip that is uploaded to Hugging Face.
 
 ## Archive
 
@@ -258,13 +255,21 @@ They are historical and may still reference pre-refactor module paths.
 ## Known limits (do not over-claim)
 
 - The current `pkh` logo compositor paints every segmented jersey that passes
-  the mask-size check. Back-facing players are not filtered yet; adding a
-  front-facing check is a planned fix.
-- The masks are model-generated (a teacher for knowledge distillation), not
-  hand-checked; at confidence 0.5 a crowded wide replay can still pick up a
-  background shirt.
-- Jerseys only: no keypoints, no pose labels, no shorts/socks, no kit colours.
+  the mask-size check. Back-facing players are not filtered; background players,
+  referees and staff can receive logos. Adding a front-facing check is a planned
+  fix — 2D COCO keypoints alone cannot reliably determine facing.
+- No team/role filter: the method does not know which shirt belongs to the
+  celebrating player.
+- No temporal smoothing or tracking: each frame is independent, so logo position
+  and size can jitter between frames.
+- Output is MPEG-4 Part 2 (`mp4v`), not H.264, at source FPS; there is no audio.
+  Many players handle it, but it is not browser-friendly everywhere.
+- Mask quality is model-dependent; YOLO/SAM2 can miss or merge jerseys in
+  crowded scenes.
 - The `detections` boxes are the official SoccerNet-v3 ones - players, keepers,
   referees, staff, the ball and cards - with no track identity across frames.
+- `yolo_sam2.ipynb` cell 5 includes all non-ball/card detections in bbox IoU,
+  so that metric is agreement with another segmenter, not human-verified player
+  accuracy.
 
 Do not commit datasets or model weights.

@@ -104,7 +104,7 @@ def segment_players(
     WRISTS = [9, 10]
     NOSE = [0]
     ELBOWS = [7, 8]
-    SLEEVES_TORSO = SHOULDERS + ELBOWS
+    SLEEVES_TORSO = SHOULDERS + ELBOWS + HIPS
 
     h, w = image.shape[:2]
     all_bboxes, all_points, all_labels = [], [], []

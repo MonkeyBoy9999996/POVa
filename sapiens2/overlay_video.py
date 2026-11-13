@@ -4,36 +4,28 @@
 from __future__ import annotations
 
 import argparse
-import sys
 from pathlib import Path
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("video", type=Path, help="Input video file")
-    parser.add_argument("--output", type=Path, help="Optional MP4 output")
+    parser.add_argument("input", type=Path, help="Input video file")
+    parser.add_argument("output", type=Path, help="Output MP4 video file")
     args = parser.parse_args()
 
-    args.video = args.video.expanduser().resolve()
-    if not args.video.is_file():
-        parser.error(f"Video does not exist: {args.video}")
-    if args.output:
-        args.output = args.output.expanduser().resolve()
-        if args.output == args.video:
-            parser.error("Output must differ from the input video")
-        if args.output.exists():
-            parser.error(f"Output already exists: {args.output}")
+    args.input = args.input.expanduser().resolve()
+    if not args.input.is_file():
+        parser.error(f"Input video does not exist: {args.input}")
+    args.output = args.output.expanduser().resolve()
+    if args.output == args.input:
+        parser.error("Output must differ from the input video")
     return args
 
 
 def main() -> int:
     args = parse_args()
     print(
-        f"Input: {args.video}\n"
+        f"Input: {args.input}\nOutput: {args.output}\n"
         "Sapiens2 pointmap overlay is not implemented yet.",
         flush=True,
     )

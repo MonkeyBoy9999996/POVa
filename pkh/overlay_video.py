@@ -3,11 +3,11 @@
 
 Run with the project's Python environment:
 
-    python pkh/overlay_video.py data/input_videos/ronaldo.mp4
+    python pkh/overlay_video.py data/input_videos/ronaldo.mp4 outputs/ronaldo_pkh.mp4
 
 The VUT ``T`` symbol from ``data/assets/but_logo.png`` is projected onto the
-chest of the segmented player using the torso quad.  Takes a single argument:
-the video file to play.
+chest of the segmented player using the torso quad.  Takes two positional
+arguments: the input video file and the output video file to write.
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ YOLO_IMGSZ = 320
 SAM_IMGSZ = 640
 KEYPOINT_CONFIDENCE = 0.5
 MIN_MASK_AREA = 3000
+USE_BF16 = True
 
 # -----------------------------------------------------------------------
 
@@ -59,6 +60,7 @@ def process_frame(frame, pose_model, sam, options):
         device=DEVICE,
         yolo_imgsz=YOLO_IMGSZ,
         options=options,
+        use_bf16=USE_BF16,
     )
 
 
@@ -84,19 +86,16 @@ def parse_args():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("video", type=Path, help="Input video file")
-    parser.add_argument("--output", type=Path, help="Optional MP4 output")
+    parser.add_argument("input", type=Path, help="Input video file")
+    parser.add_argument("output", type=Path, help="Output MP4 video file")
     args = parser.parse_args()
 
-    args.video = args.video.expanduser().resolve()
-    if not args.video.is_file():
-        parser.error(f"Video does not exist: {args.video}")
-    if args.output:
-        args.output = args.output.expanduser().resolve()
-        if args.output == args.video:
-            parser.error("Output must differ from the input video")
-        if args.output.exists():
-            parser.error(f"Output already exists: {args.output}")
+    args.input = args.input.expanduser().resolve()
+    if not args.input.is_file():
+        parser.error(f"Input video does not exist: {args.input}")
+    args.output = args.output.expanduser().resolve()
+    if args.output == args.input:
+        parser.error("Output must differ from the input video")
     return args
 
 
@@ -109,9 +108,10 @@ def main() -> int:
         subtract_shorts=True,
     )
 
-    cap = cv2.VideoCapture(str(args.video))
+    cap = cv2.VideoCapture(str(args.input))
     writer = None
     count = 0
+    saved = False
     can_display = True
     try:
         cv2.namedWindow("logo overlay | Q / Esc to quit", cv2.WINDOW_NORMAL)
@@ -121,7 +121,7 @@ def main() -> int:
 
     try:
         if not cap.isOpened():
-            raise RuntimeError(f"Cannot open video: {args.video}")
+            raise RuntimeError(f"Cannot open video: {args.input}")
         ok, frame = cap.read()
         if not ok:
             raise RuntimeError("Video contains no readable frames")
@@ -131,34 +131,32 @@ def main() -> int:
             print("Input FPS unavailable; output will use 30 FPS.", flush=True)
 
         print(
-            f"Input: {args.video}\nDevice: {DEVICE}\n"
+            f"Input: {args.input}\nDevice: {DEVICE}\n"
             f"YOLO: {YOLO_MODEL} | SAM2: {SAM_MODEL}\n"
             f"YOLO imgsz: {YOLO_IMGSZ} | SAM2 imgsz: {SAM_IMGSZ} | "
-            f"Logo: {DEFAULT_LOGO}\n"
+            f"BF16: {USE_BF16} | Logo: {DEFAULT_LOGO}\n"
             f"Source: {frame.shape[1]}x{frame.shape[0]}, {source_fps:.2f} FPS",
             flush=True,
         )
 
-        if args.output:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            writer = cv2.VideoWriter(
-                str(args.output),
-                cv2.VideoWriter_fourcc(*"mp4v"),
-                source_fps,
-                (frame.shape[1], frame.shape[0]),
-            )
-            if not writer.isOpened():
-                raise RuntimeError(f"Cannot create output video: {args.output}")
-
         pose_model, sam = init_models()
         print("Processing every frame at maximum speed. Ctrl+C / Q / Esc to stop.", flush=True)
+
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        writer = cv2.VideoWriter(
+            str(args.output),
+            cv2.VideoWriter_fourcc(*"mp4v"),
+            source_fps,
+            (frame.shape[1], frame.shape[0]),
+        )
+        if not writer.isOpened():
+            raise RuntimeError(f"Cannot create output video: {args.output}")
 
         while True:
             result = process_frame(frame, pose_model, sam, options)
             overlaid, painted = render(frame, result.jerseys, logo)
             count += 1
-            if writer is not None:
-                writer.write(overlaid)
+            writer.write(overlaid)
 
             if can_display:
                 cv2.imshow("logo overlay | Q / Esc to quit", overlaid)
@@ -181,10 +179,11 @@ def main() -> int:
         cap.release()
         if writer is not None:
             writer.release()
+            saved = count > 0
         if can_display:
             cv2.destroyAllWindows()
         print(f"Processed {count} frames.", flush=True)
-        if args.output:
+        if saved:
             print(f"Saved: {args.output}", flush=True)
     return 0
 
