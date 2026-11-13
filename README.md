@@ -31,8 +31,8 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Core libraries: `numpy`, `pandas`, `matplotlib`, `scikit-learn`,
-`opencv-python`, `ultralytics` (+ `jupyter`, `ipykernel` to run the notebooks).
+Core libraries: `numpy`, `pandas`, `matplotlib`, `seaborn`, `scikit-learn`,
+`opencv-python`, `ultralytics`, `Pillow` (+ `jupyter`, `ipykernel` to run the notebooks).
 
 ## Model weights
 
@@ -51,67 +51,32 @@ pose = YOLO(model_path("yolo26n-pose.pt"))
 sam = SAM(model_path("sam2.1_t.pt"))
 ```
 
-Set `YOLO_MODEL` and `SAM_MODEL` to filenames in `pkh/overlay_video.py` or
-`scripts/preview_segmentation.py`. For custom weights, explicit absolute paths
-or project-relative paths are also accepted. The notebooks import the same
-helper; start their kernels anywhere inside the project. Manually downloaded
-weights such as `sam3.1_multiplex.pt` also belong in `models/`.
-
-## Measured performance
-
-Measured GPUs described below, Ultralytics 8.4.174, torch 2.14.1+cu130, with the
-`scripts/preview_segmentation.py` defaults (YOLO-pose @320, SAM2.1-t @640, BF16,
-`torch.compile` enabled), warm models, clips decoded from MP4:
-
-GPUs:
-| id   | model              | mem  |
-|------|--------------------|------|
-| gpu1 | RTX 4060 Laptop    | 8 GB |
-| gpu2 | RTX 3050 Ti Laptop | 4 GB |
-
-Results:
-| GPU  | Source    | YOLO   | SAM2 + masks | Pipeline | Total incl. decode + overlay |
-|------|-----------|--------|--------------|----------|------------------------------|
-| gpu1 | 1280x720  | ~10 ms | ~18 ms       | ~36 FPS  | ~33 FPS |
-| gpu1 | 1920x1080 | ~10 ms | ~25 ms       | ~29 FPS  | ~26 FPS |
-| gpu2 | 1920x1080 | ~28 ms | ~74 ms       | ~9.7 FPS | ~6.4 FPS |
-
-Reproduce with `python scripts/preview_segmentation.py clip.mp4 --no-display --max-frames 40`.
-`--output` adds MP4 encoding, roughly 12 ms per 720p frame and 25 ms per 1080p
-frame with `mp4v`, so saving a 1080p video is not realtime.
-
-For reference, the notebook settings (YOLO @320, SAM2 @640, BF16, `sam2.1_t`,
-two optional cleanup passes) take ~137 ms per 720p frame on the same laptop,
-about 7 FPS. The earlier notebook benchmark reported 344-1277 ms per image on an
-RTX 3050 Ti, which matches that slower path, not the video script.
-
-`torch.compile` is on by default and requires a working PyTorch/Triton compiler
-toolchain. If unavailable, set `COMPILE=False` in `pkh/overlay_video.py` or
-`COMPILE_YOLO=False` and `COMPILE_SAM_ENCODER=False` in the preview script.
-Loading and warmup are excluded from reported FPS. Saved videos use the source
-FPS even when rendering is slower; the OpenCV writer does not preserve audio.
+Set `YOLO_MODEL` and `SAM_MODEL` to filenames in `pkh/overlay_video.py`. For
+custom weights, explicit absolute paths or project-relative paths are also
+accepted. The notebooks import the same helper; start their kernels anywhere
+inside the project. Manually downloaded weights such as `sam3.1_multiplex.pt`
+also belong in `models/`.
 
 ## Shared code
 
 `core/segmentation.py` is the single shared implementation for model loading,
 YOLO-derived SAM2 prompts, optional person/shorts cleanup, mixed precision and
-timed image inference. The SAM2 notebook, preview script and `pkh` video script
-import it; no segmentation algorithm is duplicated in their cells or loops.
+timed image inference. The SAM2 notebook and `pkh` video script import it; no
+segmentation algorithm is duplicated in their cells or loops.
 
 - `SegmentationOptions` selects the confidence threshold and cleanup passes.
 - `process_image(...)` returns an `ImageSegmentation`: pose detections, jersey
   records, masks and synchronized YOLO/SAM2 timings.
-- Each `JerseySegment` retains its original detection index, mask, bounding box,
-  keypoints, confidences and shoulder/hip `torso_points` for logo placement.
+- Each `JerseySegment` retains its original detection index, mask, keypoints
+  and shoulder/hip `torso_points` for logo placement.
 
-`core/overlay.py` contains the planar torso geometry and logo projection;
 `core/compositing.py` contains the illumination-aware alpha blending shared by
 all methods; `core/paths.py` resolves project, data and model paths.
 
 Model filenames, input sizes, cleanup, precision and compilation remain editable
-near the top of each notebook/script. The video defaults use 320/640 input sizes,
-BF16 and direct masks. The SAM2 demo/benchmark uses 320/640 with its configured
-cleanup flags; the logo notebook retains its 640/1024 quality-oriented setup.
+near the top of each script. The video defaults use 320/640 input sizes,
+BF16 and direct masks. The logo notebook retains its 640/1024 quality-oriented
+setup.
 
 Run `notebooks/logo_wrap.ipynb` from top to bottom. Set `IMAGE_PATH` and optionally
 `JERSEY_INDEX`; it produces `jersey_mask`, `jersey_rgba`, `selected_jersey` and

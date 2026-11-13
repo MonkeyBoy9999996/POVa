@@ -31,9 +31,7 @@ class SegmentationOptions:
 class JerseySegment:
     mask: np.ndarray  # Boolean [height, width], including disconnected visible regions.
     detection_index: int  # Row in the accompanying YOLO pose result.
-    bbox: np.ndarray  # [x1, y1, x2, y2] in original image pixels.
     keypoints: np.ndarray
-    keypoint_confidence: np.ndarray
 
     @property
     def torso_points(self) -> np.ndarray:
@@ -63,8 +61,6 @@ def init_sam(
     *,
     device=None,
     imgsz=1024,
-    compile_encoder=False,
-    compile_mode="default",
 ) -> SAM:
     device = device if device is not None else ("cuda:0" if torch.cuda.is_available() else "cpu")
     checkpoint = model_path(weights)
@@ -81,10 +77,6 @@ def init_sam(
     )
     predictor.setup_model(sam.model)
     sam.predictor = predictor
-    # All players and optional cleanup passes share one image embedding.
-    if compile_encoder:
-        encoder = predictor.model.image_encoder
-        encoder.forward = torch.compile(encoder.forward, mode=compile_mode)
     return sam
 
 
@@ -239,38 +231,14 @@ def segment_players(
                 jerseys[shorts_rows] &= ~shorts.masks.data.bool()
     # One batched device-to-host transfer after all GPU mask operations.
     masks = jerseys.cpu().numpy()
-    boxes = pose_result.boxes.xyxy.cpu().numpy()
     return [
         JerseySegment(
             mask=mask,
             detection_index=detection_index,
-            bbox=boxes[detection_index].copy(),
             keypoints=points.copy(),
-            keypoint_confidence=confidence.copy(),
         )
-        for mask, detection_index, points, confidence in zip(masks, kept, kept_pts, kept_conf)
+        for mask, detection_index, points in zip(masks, kept, kept_pts)
     ]
-
-
-def segment_jerseys(
-    image,
-    pose_result: Results,
-    sam_model: SAM,
-    use_person_mask: bool = False,
-    substract_shorts: bool = False,
-) -> list[np.ndarray]:
-    """Backward-compatible wrapper around segment_players.
-
-    Returns a list of boolean jersey masks (one per eligible pose), matching
-    the original notebook interface.
-    """
-    options = SegmentationOptions(
-        keypoint_confidence=0.5,
-        use_person_mask=use_person_mask,
-        subtract_shorts=substract_shorts,
-    )
-    segments = segment_players(image, pose_result, sam_model, options=options)
-    return [seg.mask for seg in segments]
 
 
 @torch.inference_mode()
@@ -283,13 +251,10 @@ def process_image(
     yolo_imgsz=640,
     options: SegmentationOptions = SegmentationOptions(),
     use_bf16=False,
-    compile_yolo=False,
-    compile_mode="default",
 ) -> ImageSegmentation:
     """Run a BGR image through both models, returning masks, geometry and timings.
 
     Models are reused; loading, display and file I/O are outside these timings.
-    Initial compilation is included; callers can run warmup calls before measuring.
     """
     if image is None or image.ndim != 3 or image.shape[2] != 3 or image.size == 0:
         raise ValueError("Expected a non-empty BGR image with three channels.")
@@ -302,7 +267,6 @@ def process_image(
         imgsz=yolo_imgsz,
         verbose=False,
         save=False,
-        compile=compile_mode if compile_yolo else False,
     )[0]
     synchronize(device)
     after_pose = perf_counter()

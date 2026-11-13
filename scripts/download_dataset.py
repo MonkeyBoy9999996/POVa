@@ -11,7 +11,6 @@ Run:  python scripts/download_dataset.py
 """
 
 import shutil
-import sys
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -42,7 +41,7 @@ def download(url, dest):
 
 def main():
     if DATASET_DIR.is_dir():
-        shutil.rmtree(DATASET_DIR)  # the zip is small, so always start from scratch
+        shutil.rmtree(DATASET_DIR)  # always start from scratch
     DATASET_DIR.mkdir(parents=True)
 
     download(ZIP_URL, ZIP_PATH)
@@ -56,5 +55,4 @@ def main():
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+raise SystemExit(main())
