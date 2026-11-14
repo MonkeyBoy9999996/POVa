@@ -4,8 +4,6 @@ Used by ``pkh/overlay_video.py``.  Images are uint8 BGR, masks are boolean
 ``[H, W]`` arrays, and all coordinates are in original image pixels.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import cv2

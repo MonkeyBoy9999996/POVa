@@ -4,7 +4,6 @@ Images are uint8 BGR arrays. Masks and geometry use original image coordinates.
 Models are loaded explicitly and reused across calls; importing does not load weights.
 """
 
-from __future__ import annotations
 
 from contextlib import nullcontext
 from dataclasses import dataclass

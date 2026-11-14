@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Sapiens2 pointmap chest-logo overlay (scaffold)."""
 
-from __future__ import annotations
 
 import argparse
 from pathlib import Path

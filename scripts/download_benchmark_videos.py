@@ -17,8 +17,6 @@ edge-to-edge 512 x 512 PNG at ``data/assets/but_logo.png``.
 Existing files are skipped unless ``--force`` is given.
 """
 
-from __future__ import annotations
-
 import argparse
 import io
 import subprocess

@@ -4,7 +4,6 @@ Shared by the logo and jersey notebooks and by the PKH video script.
 Only numpy + OpenCV is used.
 """
 
-from __future__ import annotations
 
 import cv2
 import numpy as np

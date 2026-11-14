@@ -10,8 +10,6 @@ chest of the segmented player using the torso quad.  Takes two positional
 arguments: the input video file and the output video file to write.
 """
 
-from __future__ import annotations
-
 import argparse
 import sys
 from pathlib import Path
