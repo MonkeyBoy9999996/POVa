@@ -204,7 +204,7 @@ python scripts/download_benchmark_videos.py --only salah --force
 Render one clip with the implemented baseline:
 
 ```bash
-python pkh/overlay_video.py data/input_videos/ronaldo.mp4 /tmp/ronaldo_pkh.mp4
+python pkh/overlay_video.py data/input_videos/ronaldo.mp4 outputs/ronaldo_pkh.mp4
 ```
 
 The CLI takes exactly two positional arguments: the input video and the output
@@ -216,7 +216,7 @@ Outputs are git-ignored; `outputs/` starts empty. The writer uses MPEG-4 Part 2
 Run the mesh method on a clip:
 
 ```bash
-python sam3d/overlay_video.py data/input_videos/bellingham_vazquez.mp4 /tmp/bellingham_sam3d.mp4
+python sam3d/overlay_video.py data/input_videos/bellingham_vazquez.mp4 outputs/bellingham_sam3d.mp4
 ```
 
 It runs YOLO-Pose, keeps the torsos in view, reconstructs one MHR mesh per kept
@@ -236,13 +236,13 @@ The `sapiens2` entrypoint still parses the same CLI and exits with a
 not-implemented message:
 
 ```bash
-python sapiens2/overlay_video.py data/input_videos/ronaldo.mp4 /tmp/ronaldo_sapiens2.mp4
+python sapiens2/overlay_video.py data/input_videos/ronaldo.mp4 outputs/ronaldo_sapiens2.mp4
 ```
 
 Regenerate all five `pkh` outputs with a simple loop:
 
 ```bash
-    python pkh/overlay_video.py "data/input_videos/${clip}.mp4" "/tmp/${clip}_pkh.mp4"
+    python pkh/overlay_video.py "data/input_videos/${clip}.mp4" "outputs/${clip}_pkh.mp4"
 done
 ```
 
