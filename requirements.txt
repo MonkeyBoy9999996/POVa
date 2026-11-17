@@ -21,3 +21,4 @@ pyrootutils
 fvcore
 iopath
 huggingface_hub
+braceexpand
