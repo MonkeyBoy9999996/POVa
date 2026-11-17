@@ -10,12 +10,13 @@ celebration clips:
 |---|---|---|
 | `pkh` | Implemented | YOLO-Pose keypoints + SAM 2.1 jersey masks + planar torso homography |
 | `sapiens2` | Scaffold | Sapiens2-0.4B `Upper_Clothing` segmentation + dense 2.5D surface pointmap |
-| `sam3d` | Scaffold | SAM 3D Body mesh reconstruction + canonical torso `(U, V)` UV mapping |
+| `sam3d` | Implemented | SAM 3D Body mesh reconstruction + canonical torso `(U, V)` UV mapping |
 
 All methods use the same five clips in `data/input_videos/`, the same logo, and
 the shared illumination-aware compositing in `core/compositing.py`. The
-`sapiens2` and `sam3d` entrypoints parse the same two-argument CLI and exit with a
-clear "not implemented yet" message.
+`sapiens2` parses the same two-argument CLI and exits with a clear
+"not implemented yet" message; `sam3d` has a notebook demo and a working video
+entrypoint, see [SAM 3D Body](#sam-3d-body-sam3d).
 
 Segmentation is evaluated on the curated SoccerNet subset using SAM 3.1-generated
 reference masks. These are teacher predictions, not human-verified ground truth.
@@ -32,7 +33,44 @@ pip install -r requirements.txt
 ```
 
 Core libraries: `numpy`, `pandas`, `matplotlib`, `seaborn`, `scikit-learn`,
-`opencv-python`, `ultralytics`, `Pillow` (+ `jupyter`, `ipykernel` to run the notebooks).
+`opencv-python`, `ultralytics`, `Pillow` (+ `jupyter`, `ipykernel` to run the
+notebooks). Everything is installed by `pip install -r requirements.txt`;
+`requirements.txt` also carries the SAM 3D Body extras, so the same command
+prepares both the notebooks and the `sam3d` demo.
+
+The GUI build of OpenCV links `libGL.so.1`, which a minimal container base image
+does not ship. In this project the libraries and the display socket come from the
+workshop definition rather than from pip:
+
+- `.workshop/dev.yaml` grafts a `desktop` plug (host Wayland/X11) onto the
+  `opencode` SDK and connects it to `system:desktop`;
+- `.workshop/gl-libs/` is an in-project SDK whose `setup-base` hook installs
+  `libgl1 libgl1-mesa-dri libegl1 libxrender1`, because the desktop interface
+  proxies the socket but no GL client libraries. In-project SDKs are authored as
+  `.workshop/<name>/sdk.yaml` plus `hooks/` - `sdkcraft.yaml` is only read for
+  Store and `sdkcraft try` SDKs, and its build fields are ignored here.
+
+Both take effect on `workshop refresh`. The display connection itself is not
+auto-connected, so run it once after the refresh:
+
+```bash
+workshop connect dev/opencode:desktop   # or connect it from the Workshop UI
+workshop connections --all              # should list desktop ... manual
+```
+
+Then `python -c "import cv2"` succeeds inside the workshop. On a desktop host
+without Workshop these packages are already part of a normal Ubuntu install.
+
+An environment that still carries the headless build from an earlier setup keeps
+working, but to match `requirements.txt` exactly swap the files once:
+
+```bash
+pip install --force-reinstall opencv-python
+```
+
+OpenCV windows open through X11: if `cv2.imshow` aborts with `Could not find the
+Qt platform plugin "wayland-egl"`, run it with `QT_QPA_PLATFORM=xcb`. The
+notebooks do not need this, they render through matplotlib.
 
 ## Model weights
 
@@ -57,6 +95,65 @@ accepted. The notebooks import the same helper; start their kernels anywhere
 inside the project. Manually downloaded weights such as `sam3.1_multiplex.pt`
 also belong in `models/`.
 
+## SAM 3D Body (`sam3d`)
+
+`sam3d` reconstructs one MHR mesh per player with
+`facebook/sam-3d-body-dinov3` (18 439 vertices, 36 874 triangles), derives a
+canonical chest `(U, V)` frame from the mesh's own shoulder/hip keypoints and
+paints the logo through a per-pixel UV map, depth-tested against a full-body
+z-buffer. The demo is `notebooks/sam3d_chest_demo.ipynb`; the video entrypoint
+`sam3d/overlay_video.py` runs the same stages on every frame.
+
+One command installs everything:
+
+```bash
+./install_sam3d.sh
+```
+
+It always installs from scratch: it deletes `third_party/sam-3d-body` and
+`models/sam-3d-body-dinov3/` if they exist, then recreates them by cloning the
+repo and downloading the checkpoints (~2.9 GB), so a half-finished run never
+leaves a broken tree behind. Python packages (torch via `ultralytics`, plus the
+SAM 3D Body extras listed in `requirements.txt`) are installed into the project
+`.venv`, which is created if missing. The download is the slow part (1.5 minutes on a fast link, up to 45 minutes when
+Hugging Face throttles anonymous requests); `export HF_TOKEN=...` beforehand lifts
+that limit, no access request needed.
+
+Three details the script handles that a plain `pip install` cannot:
+
+- the cloned repo ships no `setup.py`/`pyproject.toml`, so it is imported by
+  putting `third_party/sam-3d-body` first on `sys.path` (the notebook does this in
+  its first cell, ahead of the stray `sam_3d_body` copy that can end up in
+  `site-packages`);
+- `detectron2` only appears in the training tools under `tools/`, so the
+  inference path needs nothing beyond the extras in `requirements.txt` (no MoGe,
+  SAM3 or pyrender either);
+- `facebook/sam-3d-body-dinov3` is gated: its files download only after you
+  request access on Hugging Face and export a token with that access, otherwise
+  the request returns `401`. The installer therefore tries the official repo
+  first and, when that is refused, downloads `jetjodh/sam-3d-body-dinov3` - a
+  public copy of the same commit `1f026b2`, pinned by revision so the config and
+  weights cannot drift. Both routes end with the same three files
+  (`model.ckpt`, `assets/mhr_model.pt`, `model_config.yaml`), which
+  `load_sam_3d_body("models/sam-3d-body-dinov3/model.ckpt", ...)` then reads
+  locally without touching the network again.
+
+Run the demo (needs a CUDA device, the estimator hard-codes `.to("cuda")`, and
+about 3.5 GB of VRAM):
+
+```bash
+python -m nbconvert --to notebook --execute --inplace notebooks/sam3d_chest_demo.ipynb
+```
+
+It finishes in about 45 s and writes `outputs/sam3d_chest_0836.png`. The chest
+UV table is built in memory by Stage 3 and reused directly by Stage 4. Stage 1
+shows the YOLO-Pose detections and the pose gate, Stage 2 the MHR
+surfaces as flat silhouettes with a wireframe torso crop, Stage 3 the UV table
+in `(U, V)` space with the grid warped onto the jersey, Stage 4 the final overlay
+with chest crops, shaded by the frame's brightness and bent by its folds. The
+notebook has no closing notes cell; the limits are in
+[Known limits](#known-limits-do-not-over-claim).
+
 ## Shared code
 
 `core/segmentation.py` is the single shared implementation for model loading,
@@ -72,6 +169,15 @@ segmentation algorithm is duplicated in their cells or loops.
 
 `core/compositing.py` contains the illumination-aware alpha blending shared by
 all methods; `core/paths.py` resolves project, data and model paths.
+
+`sam3d` splits its stages the same way: `sam3d/chest.py` is the only geometry and
+painting code, `sam3d/detect.py` the only YOLO-Pose load and pose gate,
+and `sam3d/mesh.py` the only SAM 3D Body load and mesh record. The notebook and
+`sam3d/overlay_video.py` import those modules, so neither carries a second
+implementation. The gate differs in one deliberate place: the notebook asks for
+the whole box inside the frame, the video only for the four torso keypoints.
+The facing check is the marked last line of `gate`: commenting it out makes both
+callers accept back-facing players, like `pkh`, which has no facing test at all.
 
 Model filenames, input sizes, cleanup and precision remain editable
 near the top of each script. The video defaults use 320/640 input sizes,
@@ -107,14 +213,31 @@ hardcoded to `data/assets/but_logo.png`. Use `--help` for the exact arguments.
 Outputs are git-ignored; `outputs/` starts empty. The writer uses MPEG-4 Part 2
 (`mp4v`) at source FPS and does not preserve audio.
 
-The `sapiens2` and `sam3d` scaffolds expose the same CLI:
+Run the mesh method on a clip:
+
+```bash
+python sam3d/overlay_video.py data/input_videos/bellingham_vazquez.mp4 /tmp/bellingham_sam3d.mp4
+```
+
+It runs YOLO-Pose, keeps the torsos in view, reconstructs one MHR mesh per kept
+player and paints the logo through the chest UV table of the largest player of
+each facing, in memory, exactly like the notebook - once per frame. Each frame is
+independent, so the logo follows the body but can jitter slightly; there is no
+tracking. The detection gate is the notebook's, except that only the four torso
+keypoints have to be inside the frame: a broadcast close-up crops the head or the
+feet, and the notebook's whole-box rule would drop the subject in those frames.
+With the facing line in `sam3d/detect.py` commented out, back-facing players are
+accepted as well and the logo is painted on the back, mirrored so it still reads
+left to right; side-on players (`|facing| < 0.3`) are skipped, because their side
+would flip from frame to frame. The output uses the same writer as `pkh`
+(MPEG-4 Part 2, source FPS, no audio).
+
+The `sapiens2` entrypoint still parses the same CLI and exits with a
+not-implemented message:
 
 ```bash
 python sapiens2/overlay_video.py data/input_videos/ronaldo.mp4 /tmp/ronaldo_sapiens2.mp4
-python sam3d/overlay_video.py data/input_videos/ronaldo.mp4 /tmp/ronaldo_sam3d.mp4
 ```
-
-They currently print a not-implemented message and exit without writing an output file.
 
 Regenerate all five `pkh` outputs with a simple loop:
 
@@ -123,8 +246,7 @@ Regenerate all five `pkh` outputs with a simple loop:
 done
 ```
 
-Use the same loop with `sapiens2/overlay_video.py` or `sam3d/overlay_video.py`
-once those methods are implemented.
+Use the same loop with `sam3d/overlay_video.py` for the mesh method.
 
 ## Quality on the bundled set
 
@@ -255,9 +377,10 @@ They are historical and may still reference pre-refactor module paths.
 ## Known limits (do not over-claim)
 
 - The current `pkh` logo compositor paints every segmented jersey that passes
-  the mask-size check. Back-facing players are not filtered; background players,
-  referees and staff can receive logos. Adding a front-facing check is a planned
-  fix — 2D COCO keypoints alone cannot reliably determine facing.
+  the mask-size check. There is no facing test: a back view gets the logo on the
+  back, and background players, referees and staff can receive logos too.
+  `sam3d` gates on the 2D keypoint cross product (commenting one line turns that
+  off), reads the side from the mesh and picks the matching table.
 - No team/role filter: the method does not know which shirt belongs to the
   celebrating player.
 - No temporal smoothing or tracking: each frame is independent, so logo position
@@ -271,5 +394,16 @@ They are historical and may still reference pre-refactor module paths.
 - `yolo_sam2.ipynb` cell 5 includes all non-ball/card detections in bbox IoU,
   so that metric is agreement with another segmenter, not human-verified player
   accuracy.
+- `sam3d` processes every frame independently: the mesh is re-estimated from
+  scratch, so the logo follows the body but can jitter, and a frame where the
+  gate drops the player loses the logo for that frame. Occlusion is only as good
+  as the monocular mesh: when the predicted arm sits behind the chest (the
+  defender's forearm in the demo frame, a celebration mid-turn in the video) the
+  logo is painted over the sleeve, and if the whole mesh is off the body it can
+  float past the silhouette for a frame or two - the z-buffer clips to the mesh,
+  not to the image. The patch is flat in the chest tangent plane and the chest
+  frame is geometric, not fitted to the printed jersey artwork. Like `pkh`, it
+  paints every player whose torso survives the gate, crowd included; with the
+  facing check commented out that includes back views, painted on the back.
 
 Do not commit datasets or model weights.

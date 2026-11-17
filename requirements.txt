@@ -8,3 +8,16 @@ ultralytics
 Pillow
 jupyter
 ipykernel
+
+# SAM 3D Body (third_party/sam-3d-body, imported from source)
+roma
+einops
+yacs
+omegaconf
+timm
+pytorch-lightning
+hydra-core
+pyrootutils
+fvcore
+iopath
+huggingface_hub

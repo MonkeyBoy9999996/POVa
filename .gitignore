@@ -1,4 +1,5 @@
 venv/
+.venv/
 __pycache__/
 .ipynb_checkpoints/
 data/*
@@ -6,7 +7,11 @@ data/*
 *.pt
 *.pth
 *.onnx
+*.ckpt
+*.npz
 runs/
+third_party/
+models/
 notebooks/_dataset_build/
 notebooks/soccernet_closeups_*.zip
 notebooks/samples.json
