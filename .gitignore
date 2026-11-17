@@ -18,3 +18,4 @@ notebooks/samples.json
 !assets/textures/**/*.png
 outputs/*
 !outputs/.gitkeep
+.venv
