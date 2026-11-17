@@ -9,14 +9,13 @@ celebration clips:
 | Method | Status | Approach |
 |---|---|---|
 | `pkh` | Implemented | YOLO-Pose keypoints + SAM 2.1 jersey masks + planar torso homography |
-| `sapiens2` | Scaffold | Sapiens2-0.4B `Upper_Clothing` segmentation + dense 2.5D surface pointmap |
+| `sapiens2` | Implemented | YOLO-Pose crops + Sapiens2-0.4B clothing/XYZ + local chest UV mapping |
 | `sam3d` | Implemented | SAM 3D Body mesh reconstruction + canonical torso `(U, V)` UV mapping |
 
 All methods use the same five clips in `data/input_videos/`, the same logo, and
-the shared illumination-aware compositing in `core/compositing.py`. The
-`sapiens2` parses the same two-argument CLI and exits with a clear
-"not implemented yet" message; `sam3d` has a notebook demo and a working video
-entrypoint, see [SAM 3D Body](#sam-3d-body-sam3d).
+the shared illumination calculation in `core/compositing.py`. All three methods
+have working two-argument video entrypoints. `sam3d` also has a notebook demo,
+see [SAM 3D Body](#sam-3d-body-sam3d).
 
 Segmentation is evaluated on the curated SoccerNet subset using SAM 3.1-generated
 reference masks. These are teacher predictions, not human-verified ground truth.
@@ -35,7 +34,7 @@ pip install -r requirements.txt
 Core libraries: `numpy`, `pandas`, `matplotlib`, `seaborn`, `scikit-learn`,
 `opencv-python`, `ultralytics`, `Pillow` (+ `jupyter`, `ipykernel` to run the
 notebooks). Everything is installed by `pip install -r requirements.txt`;
-`requirements.txt` also carries the SAM 3D Body extras, so the same command
+`requirements.txt` also carries the SAM 3D Body and Sapiens2 extras, so the same command
 prepares both the notebooks and the `sam3d` demo.
 
 The GUI build of OpenCV links `libGL.so.1`, which a minimal container base image
@@ -154,6 +153,32 @@ with chest crops, shaded by the frame's brightness and bent by its folds. The
 notebook has no closing notes cell; the limits are in
 [Known limits](#known-limits-do-not-over-claim).
 
+## Sapiens2 (`sapiens2`)
+
+The Sapiens2 pipeline uses YOLO-Pose to locate players and Sapiens2-0.4B to
+identify their clothing and estimate a 3D pointmap. Shoulder and hip keypoints
+position a torso template, which defines the logo's size and placement on the
+chest. The pointmap adds local surface detail, while the clothing mask and
+image brightness control where the logo is drawn and how it is shaded.
+
+Install the dependencies and model checkpoints with Python 3.12 or newer:
+
+```bash
+./install_sapiens2.sh
+```
+
+The installer uses the project `.venv` and stores the Sapiens2 checkpoints in
+`models/sapiens2/`. To overlay the project logo on a video, run:
+
+```bash
+.venv/bin/python sapiens2/overlay_video.py data/input_videos/ronaldo.mp4 outputs/ronaldo_sapiens2.mp4
+```
+
+Inference requires an NVIDIA GPU with CUDA. Both models stay on the GPU when
+memory allows; otherwise, inactive models are moved to CPU automatically.
+The script processes every frame and saves an MP4 at the source frame rate,
+without audio.
+
 ## Shared code
 
 `core/segmentation.py` is the single shared implementation for model loading,
@@ -167,7 +192,7 @@ segmentation algorithm is duplicated in their cells or loops.
 - Each `JerseySegment` retains its original detection index, mask, keypoints
   and shoulder/hip `torso_points` for logo placement.
 
-`core/compositing.py` contains the illumination-aware alpha blending shared by
+`core/compositing.py` contains the illumination calculation shared by
 all methods; `core/paths.py` resolves project, data and model paths.
 
 `sam3d` splits its stages the same way: `sam3d/chest.py` is the only geometry and
@@ -232,12 +257,14 @@ left to right; side-on players (`|facing| < 0.3`) are skipped, because their sid
 would flip from frame to frame. The output uses the same writer as `pkh`
 (MPEG-4 Part 2, source FPS, no audio).
 
-The `sapiens2` entrypoint still parses the same CLI and exits with a
-not-implemented message:
+Run the dense-surface method with the same input/output CLI:
 
 ```bash
 python sapiens2/overlay_video.py data/input_videos/ronaldo.mp4 outputs/ronaldo_sapiens2.mp4
 ```
+
+The same two positional arguments are used by all three methods. Ctrl+C saves
+the completed frames.
 
 Regenerate all five `pkh` outputs with a simple loop:
 

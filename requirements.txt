@@ -20,5 +20,11 @@ hydra-core
 pyrootutils
 fvcore
 iopath
-huggingface_hub
+huggingface_hub>=1.31,<3
 braceexpand
+
+# Sapiens2 video overlay
+torch>=2.7
+torchvision
+transformers==5.23.0
+safetensors>=0.8.0
