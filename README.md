@@ -2,7 +2,7 @@
 
 Students: Samuel Ján Mucha, Samuel Kiszka
 
-Three non-generative geometric approaches for placing a single university logo
+Four non-generative geometric approaches for placing a single university logo
 (`data/assets/but_logo.png`) on the front chest of football players in broadcast
 celebration clips:
 
@@ -11,9 +11,10 @@ celebration clips:
 | `pkh` | Implemented | YOLO-Pose keypoints + SAM 2.1 jersey masks + planar torso homography |
 | `sapiens2` | Implemented | YOLO-Pose crops + Sapiens2-0.4B clothing/XYZ + local chest UV mapping |
 | `sam3d` | Implemented | SAM 3D Body mesh reconstruction + canonical torso `(U, V)` UV mapping |
+| `densepose` | Implemented | DensePose person detection + canonical chest surface coordinates |
 
 All methods use the same five clips in `data/input_videos/`, the same logo, and
-the shared illumination calculation in `core/compositing.py`. All three methods
+the shared illumination calculation in `core/compositing.py`. All four methods
 have working two-argument video entrypoints. `sam3d` also has a notebook demo,
 see [SAM 3D Body](#sam-3d-body-sam3d).
 
@@ -179,6 +180,27 @@ memory allows; otherwise, inactive models are moved to CPU automatically.
 The script processes every frame and saves an MP4 at the source frame rate,
 without audio.
 
+## DensePose (`densepose_overlay`)
+
+DensePose detects players and maps their visible pixels to a canonical body
+surface. The logo occupies a fixed region of the front-torso chart and is
+blended using the frame's brightness. Detection and mapping use DensePose alone.
+
+Install on Linux or WSL with a C++ compiler (`g++`) available:
+
+```bash
+./install_densepose.sh
+.venv/bin/python densepose_overlay/overlay_video.py data/input_videos/ronaldo.mp4 outputs/ronaldo_densepose.mp4
+```
+
+The installer builds a pinned Detectron2 revision in the project `.venv` and
+downloads the official R50-FPN checkpoint to `models/densepose/`. Inference
+requires CUDA. Chest placement is configured near the top of
+`densepose_overlay/chest.py`. Each frame is processed independently; output
+keeps the source frame rate, without audio. Ctrl+C saves the completed frames.
+The mapping follows the body surface; loose fabric and uncertain UV predictions
+can still cause distortion or jitter.
+
 ## Shared code
 
 `core/segmentation.py` is the single shared implementation for model loading,
@@ -192,8 +214,9 @@ segmentation algorithm is duplicated in their cells or loops.
 - Each `JerseySegment` retains its original detection index, mask, keypoints
   and shoulder/hip `torso_points` for logo placement.
 
-`core/compositing.py` contains the illumination calculation shared by
-all methods; `core/paths.py` resolves project, data and model paths.
+`core/compositing.py` contains the shared illumination calculation and UV texture
+blending; `core/paths.py` resolves project, data and model paths.
+`core/log.py` provides timestamped console messages.
 
 `sam3d` splits its stages the same way: `sam3d/chest.py` is the only geometry and
 painting code, `sam3d/detect.py` the only YOLO-Pose load and pose gate,
@@ -263,7 +286,7 @@ Run the dense-surface method with the same input/output CLI:
 python sapiens2/overlay_video.py data/input_videos/ronaldo.mp4 outputs/ronaldo_sapiens2.mp4
 ```
 
-The same two positional arguments are used by all three methods. Ctrl+C saves
+The same two positional arguments are used by all four methods. Ctrl+C saves
 the completed frames.
 
 Regenerate all five `pkh` outputs with a simple loop:

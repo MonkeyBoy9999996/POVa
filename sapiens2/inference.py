@@ -8,7 +8,7 @@ import numpy as np
 import torch
 
 from core.paths import MODELS_DIR
-from sapiens2 import log
+from core.log import log
 
 DEVICE = "cuda:0"
 DTYPE = (torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported()

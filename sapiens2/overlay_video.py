@@ -17,7 +17,7 @@ import numpy as np
 import torch
 
 from core.paths import DEFAULT_LOGO, model_path
-from sapiens2 import log
+from core.log import log
 from sapiens2.chest import UPPER_CLOTHING, load_logo, map_chest, overlay_logo
 from sapiens2.detect import YOLO_MODEL, detect, load_yolo
 from sapiens2.inference import CHECKPOINTS, DEVICE, load_models, park_models, predict_people

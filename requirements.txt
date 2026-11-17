@@ -28,3 +28,6 @@ torch>=2.7
 torchvision
 transformers==5.23.0
 safetensors>=0.8.0
+
+# DensePose source imports (Detectron2 is built by install_densepose.sh)
+av>=8.0.3
