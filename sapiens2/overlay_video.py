@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Paint the chest logo onto every video frame with YOLO-Pose and Sapiens2.
 
+Front-facing players get the red BUT logo; back-facing players get an
+in-memory FIT-blue variant of the same asset.
+
     python sapiens2/overlay_video.py INPUT.mp4 OUTPUT.mp4
 """
 
@@ -16,6 +19,7 @@ import cv2
 import numpy as np
 import torch
 
+from core.compositing import fit_blue_logo
 from core.paths import DEFAULT_LOGO, model_path
 from core.log import log
 from sapiens2.chest import UPPER_CLOTHING, load_logo, map_chest, overlay_logo
@@ -49,11 +53,12 @@ def reconstruct(yolo, models, frame, logo_aspect, parking):
         return None
 
 
-def render(frame, people, logo):
+def render(frame, people, front_logo, back_logo):
     canvas = frame.copy()
     painted = 0
     for person in sorted(people, key=lambda person: person["score"]):
         x0, y0, x1, y1 = person["box"]
+        logo = front_logo if person["table"]["side"] > 0 else back_logo
         painted += int(overlay_logo(
             canvas[y0:y1, x0:x1], person["table"], logo,
             reference=person["crop"], jersey_mask=person["mask"],
@@ -103,6 +108,7 @@ def main():
             log("Input FPS unavailable; output will use 30 FPS.")
         height, width = frame.shape[:2]
         logo = load_logo()
+        back_logo = fit_blue_logo(logo)
         logo_aspect = logo.shape[1] / logo.shape[0]
         yolo = load_yolo()
         models, parking = load_models()
@@ -122,7 +128,7 @@ def main():
                 parking = True
                 log("GPU memory limited; parking inactive models on CPU and retrying frame.")
                 people = reconstruct(yolo, models, frame, logo_aspect, parking)
-            overlaid, painted = render(frame, people, logo)
+            overlaid, painted = render(frame, people, logo, back_logo)
             writer.write(overlaid)
             count += 1
             if count % 30 == 0:

@@ -8,8 +8,10 @@ Run with the project's Python environment:
 Each frame goes through the same four stages as the notebook: YOLO-Pose keeps
 the players whose torso is in frame, SAM 3D Body reconstructs one MHR mesh per
 kept player, a chest UV table is built per facing in memory and reused, and
-``sam3d.chest.paint_logo`` paints the logo through it.  Takes two positional
-arguments: the input video file and the output video file to write.
+``sam3d.chest.paint_logo`` paints the logo through it.  Front-facing players
+get the red BUT logo; back-facing players get an in-memory FIT-blue variant.
+Takes two positional arguments: the input video file and the output video file
+to write.
 """
 
 import argparse
@@ -27,6 +29,7 @@ import cv2
 import numpy as np
 import torch
 
+from core.compositing import fit_blue_logo
 from core.paths import DEFAULT_LOGO
 from sam3d.chest import chest_light, chest_window, paint_logo
 from sam3d.detect import MIN_FACING_2D, detect, load_yolo
@@ -62,7 +65,7 @@ def reconstruct(estimator, faces, frame, boxes):
     return people
 
 
-def render(frame, people, faces, logo):
+def render(frame, people, faces, front_logo, back_logo):
     """Paint the logo on every player and return the frame."""
     if not people:
         return frame
@@ -77,6 +80,7 @@ def render(frame, people, faces, logo):
     light = chest_light(frame, chest_mask)
 
     for person, table in zip(people, tables):
+        logo = front_logo if person["frame"]["facing"] > 0 else back_logo
         frame = paint_logo(
             frame,
             person["vertices_cam"],
@@ -123,6 +127,7 @@ def main() -> int:
     if logo is None:
         print(f"Cannot read logo: {DEFAULT_LOGO}", flush=True)
         return 1
+    back_logo = fit_blue_logo(logo)
 
     cap = cv2.VideoCapture(str(args.input))
     writer = None
@@ -160,7 +165,7 @@ def main() -> int:
 
         while True:
             people = reconstruct(estimator, faces, frame, detect(yolo, frame))
-            writer.write(render(frame, people, faces, logo))
+            writer.write(render(frame, people, faces, logo, back_logo))
             count += 1
             if count % 30 == 0:
                 print(f"Frame {count} | painted {len(people)}", flush=True)

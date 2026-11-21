@@ -6,8 +6,9 @@ Run with the project's Python environment:
     python pkh/overlay_video.py data/input_videos/ronaldo.mp4 outputs/ronaldo_pkh.mp4
 
 The VUT ``T`` symbol from ``data/assets/but_logo.png`` is projected onto the
-chest of the segmented player using the torso quad.  Takes two positional
-arguments: the input video file and the output video file to write.
+chest of the segmented player using the torso quad.  Front-facing players get
+the red logo; back-facing players get an in-memory FIT-blue variant.  Takes two
+positional arguments: the input video file and the output video file to write.
 """
 
 import argparse
@@ -22,7 +23,9 @@ import cv2
 import numpy as np
 import torch
 
+from core.compositing import fit_blue_logo
 from core.paths import DEFAULT_LOGO
+from core.pose import facing_2d
 from core.segmentation import (
     SegmentationOptions,
     init_sam as load_sam,
@@ -59,17 +62,19 @@ def process_frame(frame, pose_model, sam, options):
     )
 
 
-def render(frame, jerseys, logo):
+def render(frame, jerseys, front_logo, back_logo):
     """Return the composited frame and the number of players that were painted."""
     canvas = frame.copy()
     painted = 0
     for jersey in jerseys:
         if int(np.count_nonzero(jersey.mask)) < MIN_MASK_AREA:
             continue
+        torso = jersey.torso_points
+        logo = back_logo if facing_2d(torso[:2], torso[2:]) < -0.3 else front_logo
         if overlay_logo(
             canvas,
             jersey.mask,
-            jersey.torso_points,
+            torso,
             logo,
             frame,
         ):
@@ -97,6 +102,7 @@ def parse_args():
 def main() -> int:
     args = parse_args()
     logo = load_logo(DEFAULT_LOGO)
+    back_logo = fit_blue_logo(logo)
     options = SegmentationOptions(
         keypoint_confidence=KEYPOINT_CONFIDENCE,
         use_person_mask=True,
@@ -149,7 +155,7 @@ def main() -> int:
 
         while True:
             result = process_frame(frame, pose_model, sam, options)
-            overlaid, painted = render(frame, result.jerseys, logo)
+            overlaid, painted = render(frame, result.jerseys, logo, back_logo)
             count += 1
             writer.write(overlaid)
 

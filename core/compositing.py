@@ -10,6 +10,8 @@ from core.paths import DEFAULT_LOGO
 
 INK_OPACITY = 0.93
 
+FIT_BUT_BLUE_RGB = (0, 169, 224)
+
 
 def illumination_field(reference, mask, sigma=25.0, lo=0.55, hi=1.6):
     """Return the low-frequency brightness of ``reference``, normalized in ``mask``.
@@ -56,6 +58,40 @@ def load_logo(path=DEFAULT_LOGO):
     if not logo[..., 3].any():
         raise ValueError("Logo is fully transparent.")
     return logo
+
+
+def fit_blue_logo(logo):
+    """Return a copy of a BGRA logo with its red ink recoloured FIT BUT blue.
+
+    The flat red lands exactly on ``FIT_BUT_BLUE_RGB`` while each red pixel
+    keeps its value (shading) and relative saturation, so antialiased
+    red-to-white edges become blue-to-white edges.  The alpha channel is
+    copied unchanged.
+    """
+    if logo.dtype != np.uint8 or logo.ndim != 3 or logo.shape[2] != 4:
+        raise ValueError("Expected a uint8 BGRA logo.")
+    hsv = cv2.cvtColor(logo[..., :3].astype(np.float32) / 255.0, cv2.COLOR_BGR2HSV)
+    hue, saturation, value = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    red = ((hue < 25.0) | (hue > 335.0)) & (saturation > 0.2)
+    recoloured = logo.copy()
+    if not red.any():
+        return recoloured
+    base_saturation = float(np.median(saturation[red]))
+    base_value = float(np.median(value[red]))
+    blue = cv2.cvtColor(
+        np.float32([[[FIT_BUT_BLUE_RGB[2], FIT_BUT_BLUE_RGB[1], FIT_BUT_BLUE_RGB[0]]]])
+        / 255.0,
+        cv2.COLOR_BGR2HSV,
+    )[0, 0]
+    hue[red] = blue[0]
+    saturation[red] = np.clip(
+        saturation[red] * blue[1] / max(base_saturation, 1e-6), 0.0, 1.0
+    )
+    value[red] = np.clip(value[red] * blue[2] / max(base_value, 1e-6), 0.0, 1.0)
+    recoloured[..., :3] = np.clip(
+        np.rint(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR) * 255), 0, 255
+    ).astype(np.uint8)
+    return recoloured
 
 
 def _texture_footprint(uv, mask, logo_shape):

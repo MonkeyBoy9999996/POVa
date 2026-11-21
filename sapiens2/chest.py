@@ -132,7 +132,11 @@ def _plane_depth(rays, normal, origin):
 def map_chest(xyz, labels, keypoints, *, centre=CHEST_CENTRE, width=CHEST_WIDTH,
               logo_aspect=1.0, surface_tolerance=0.15, uv_smoothing=0.01,
               torso_ratio=TORSO_HEIGHT_TO_WIDTH, surface_offset=SURFACE_OFFSET):
-    """Fit a fixed-size torso patch and add local pointmap relief."""
+    """Fit a fixed-size torso patch and add local pointmap relief.
+
+    The returned table also carries ``side``: ``+1`` for a front-facing torso
+    and ``-1`` for a back-facing one.
+    """
     xyz, labels = np.asarray(xyz), np.asarray(labels)
     keypoints = np.asarray(keypoints, np.float64)
     if labels.ndim != 2 or xyz.shape != (*labels.shape, 3):
@@ -206,4 +210,4 @@ def map_chest(xyz, labels, keypoints, *, centre=CHEST_CENTRE, width=CHEST_WIDTH,
     if mask.sum() < 25:
         raise ValueError("Too few visible pixels in the chest patch.")
     uv[~mask] = np.nan
-    return {"uv": uv.astype(np.float32), "mask": mask}
+    return {"uv": uv.astype(np.float32), "mask": mask, "side": side}

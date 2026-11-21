@@ -13,6 +13,7 @@ import numpy as np
 from ultralytics import YOLO
 
 from core.paths import model_path
+from core.pose import facing_2d
 
 YOLO_MODEL = "yolo26n-pose.pt"
 YOLO_CONF = 0.25
@@ -31,14 +32,6 @@ TORSO = COCO_SHOULDERS + COCO_HIPS
 def load_yolo():
     """The pose model.  Importing this module does not load any weights."""
     return YOLO(model_path(YOLO_MODEL))
-
-
-def facing_2d(shoulders, hips):
-    """+1 = front, -1 = back, ~0 = profile (subject's left shoulder on image right)."""
-    across = shoulders[0] - shoulders[1]
-    down = hips.mean(axis=0) - shoulders.mean(axis=0)
-    cross = across[0] * down[1] - across[1] * down[0]
-    return float(cross / (np.linalg.norm(across) * np.linalg.norm(down) + 1e-9))
 
 
 def gate(keypoints, confidence, width):

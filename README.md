@@ -215,7 +215,9 @@ segmentation algorithm is duplicated in their cells or loops.
   and shoulder/hip `torso_points` for logo placement.
 
 `core/compositing.py` contains the shared illumination calculation and UV texture
-blending; `core/paths.py` resolves project, data and model paths.
+blending, plus `fit_blue_logo`, which recolours the red BUT logo to FIT blue
+(`#00A9E0`) in memory for back-facing players. `core/pose.py` holds the shared
+2D facing helper. `core/paths.py` resolves project, data and model paths.
 `core/log.py` provides timestamped console messages.
 
 `sam3d` splits its stages the same way: `sam3d/chest.py` is the only geometry and
@@ -257,7 +259,9 @@ python pkh/overlay_video.py data/input_videos/ronaldo.mp4 outputs/ronaldo_pkh.mp
 
 The CLI takes exactly two positional arguments: the input video and the output
 video to write. Existing outputs are overwritten. The logo is shared and
-hardcoded to `data/assets/but_logo.png`. Use `--help` for the exact arguments.
+hardcoded to `data/assets/but_logo.png`: front-facing players get the red
+version, back-facing players get an in-memory FIT-blue (`#00A9E0`) recolour, so
+no second asset file is needed. Use `--help` for the exact arguments.
 Outputs are git-ignored; `outputs/` starts empty. The writer uses MPEG-4 Part 2
 (`mp4v`) at source FPS and does not preserve audio.
 
@@ -275,10 +279,10 @@ tracking. The detection gate is the notebook's, except that only the four torso
 keypoints have to be inside the frame: a broadcast close-up crops the head or the
 feet, and the notebook's whole-box rule would drop the subject in those frames.
 With the facing line in `sam3d/detect.py` commented out, back-facing players are
-accepted as well and the logo is painted on the back, mirrored so it still reads
-left to right; side-on players (`|facing| < 0.3`) are skipped, because their side
-would flip from frame to frame. The output uses the same writer as `pkh`
-(MPEG-4 Part 2, source FPS, no audio).
+accepted as well and the FIT-blue logo is painted on the back, mirrored so it
+still reads left to right; side-on players (`|facing| < 0.3`) are skipped,
+because their side would flip from frame to frame. The output uses the same
+writer as `pkh` (MPEG-4 Part 2, source FPS, no audio).
 
 Run the dense-surface method with the same input/output CLI:
 
@@ -427,8 +431,10 @@ They are historical and may still reference pre-refactor module paths.
 ## Known limits (do not over-claim)
 
 - The current `pkh` logo compositor paints every segmented jersey that passes
-  the mask-size check. There is no facing test: a back view gets the logo on the
-  back, and background players, referees and staff can receive logos too.
+  the mask-size check. There is no facing test: a back view gets the FIT-blue
+  logo on the back, and background players, referees and staff can receive
+  logos too. The colour switch has a ±0.3 dead-band: only clearly back-facing
+  players (`facing_2d < -0.3`) get blue, so near-profile views stay red.
   `sam3d` gates on the 2D keypoint cross product (commenting one line turns that
   off), reads the side from the mesh and picks the matching table.
 - No team/role filter: the method does not know which shirt belongs to the
