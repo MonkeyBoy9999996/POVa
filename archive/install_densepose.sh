@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the DensePose video runtime and official R50-FPN checkpoint.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 if [[ $# -gt 0 ]]; then
     echo "install_densepose.sh takes no arguments" >&2
@@ -50,7 +50,7 @@ MAX_JOBS="${MAX_JOBS:-1}" "$PY" -m pip install --no-build-isolation "./$SOURCE"
 "$PY" - <<'PY'
 from pathlib import Path
 from torch.hub import download_url_to_file
-from densepose_overlay.inference import CHECKPOINT, MODEL_URL
+from archive.densepose_overlay.inference import CHECKPOINT, MODEL_URL
 
 CHECKPOINT.parent.mkdir(parents=True, exist_ok=True)
 if not CHECKPOINT.is_file():
@@ -59,4 +59,4 @@ if not CHECKPOINT.is_file():
     temporary.replace(CHECKPOINT)
 PY
 
-echo "Run: .venv/bin/python densepose_overlay/overlay_video.py INPUT.mp4 OUTPUT.mp4"
+echo "Run: .venv/bin/python archive/densepose_overlay/overlay_video.py INPUT.mp4 OUTPUT.mp4"

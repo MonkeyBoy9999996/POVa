@@ -180,7 +180,7 @@ memory allows; otherwise, inactive models are moved to CPU automatically.
 The script processes every frame and saves an MP4 at the source frame rate,
 without audio.
 
-## DensePose (`densepose_overlay`)
+## DensePose (`archive/densepose_overlay`)
 
 DensePose detects players and maps their visible pixels to a canonical body
 surface. The logo occupies a fixed region of the front-torso chart and is
@@ -189,14 +189,14 @@ blended using the frame's brightness. Detection and mapping use DensePose alone.
 Install on Linux or WSL with a C++ compiler (`g++`) available:
 
 ```bash
-./install_densepose.sh
-.venv/bin/python densepose_overlay/overlay_video.py data/input_videos/ronaldo.mp4 outputs/ronaldo_densepose.mp4
+./archive/install_densepose.sh
+.venv/bin/python archive/densepose_overlay/overlay_video.py data/input_videos/ronaldo.mp4 outputs/ronaldo_densepose.mp4
 ```
 
 The installer builds a pinned Detectron2 revision in the project `.venv` and
 downloads the official R50-FPN checkpoint to `models/densepose/`. Inference
 requires CUDA. Chest placement is configured near the top of
-`densepose_overlay/chest.py`. Each frame is processed independently; output
+`archive/densepose_overlay/chest.py`. Each frame is processed independently; output
 keeps the source frame rate, without audio. Ctrl+C saves the completed frames.
 The mapping follows the body surface; loose fabric and uncertain UV predictions
 can still cause distortion or jitter.

@@ -5,7 +5,7 @@ import argparse
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -16,8 +16,8 @@ import torch
 from core.compositing import load_logo
 from core.paths import DEFAULT_LOGO
 from core.log import log
-from densepose_overlay.chest import render
-from densepose_overlay.inference import CHECKPOINT, CONFIG, load_model, predict
+from archive.densepose_overlay.chest import render
+from archive.densepose_overlay.inference import CHECKPOINT, CONFIG, load_model, predict
 
 
 def parse_args():
@@ -38,7 +38,7 @@ def main():
     args = parse_args()
     missing = [str(path) for path in (DEFAULT_LOGO, CONFIG, CHECKPOINT) if not path.is_file()]
     if missing:
-        log("Missing " + ", ".join(missing) + "; run ./install_densepose.sh")
+        log("Missing " + ", ".join(missing) + "; run ./archive/install_densepose.sh")
         return 1
     if not torch.cuda.is_available():
         log("DensePose video overlay requires CUDA.")
