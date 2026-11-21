@@ -117,7 +117,11 @@ def main() -> int:
     assets = (DEFAULT_LOGO, *CHECKPOINTS)
     missing = [str(path) for path in assets if not path.is_file()]
     if missing:
-        print("Missing " + ", ".join(missing) + "; run ./install_sam3d.sh", flush=True)
+        print(
+            f"Missing {', '.join(missing)}; run ./install.sh for weights and "
+            "python scripts/download_benchmark_videos.py for data/assets.",
+            flush=True,
+        )
         return 1
     if not torch.cuda.is_available():
         print("SAM 3D Body's estimator requires CUDA.", flush=True)

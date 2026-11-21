@@ -87,7 +87,10 @@ def main():
     assets = (DEFAULT_LOGO, Path(model_path(YOLO_MODEL)), *CHECKPOINTS)
     missing = [str(path) for path in assets if not path.is_file()]
     if missing:
-        log("Missing " + ", ".join(missing) + "; run ./install_sapiens2.sh")
+        log(
+            f"Missing {', '.join(missing)}; run ./install.sh for weights and "
+            "python scripts/download_benchmark_videos.py for data/assets."
+        )
         return 1
     if not torch.cuda.is_available():
         log("Sapiens2 video overlay requires CUDA.")
