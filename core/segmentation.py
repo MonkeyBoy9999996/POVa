@@ -1,4 +1,4 @@
-"""Shared YOLO-pose / SAM2 jersey segmentation for notebooks and video.
+"""Shared YOLO-pose / SAM2 jersey segmentation for notebooks, images and video.
 
 Images are uint8 BGR arrays. Masks and geometry use original image coordinates.
 Models are loaded explicitly and reused across calls; importing does not load weights.

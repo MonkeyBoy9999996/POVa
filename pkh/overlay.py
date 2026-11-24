@@ -1,7 +1,8 @@
 """PKH-specific chest-logo geometry and compositing.
 
-Used by ``pkh/overlay_video.py``.  Images are uint8 BGR, masks are boolean
-``[H, W]`` arrays, and all coordinates are in original image pixels.
+Used by ``pkh/overlay_video.py`` and ``pkh/overlay_image.py``.  Images are
+uint8 BGR, masks are boolean ``[H, W]`` arrays, and all coordinates are in
+original image pixels.
 """
 
 from pathlib import Path

@@ -72,6 +72,8 @@ sapiens2/             2.5D pointmap pipeline
 sam3d/                3D mesh pipeline
 scripts/              downloaders and evaluation helpers
   render_videos.sh    render the 5 clips with all 3 methods
+  render_images.sh    render the 998 images with all 3 methods
+  render_dataset_images.py  batch driver used by render_images.sh
   make_comparison_grids.py  build randomized A/B/C grids + key
 notebooks/            demos and dataset preparation
 archive/              archived DensePose implementation and legacy notebooks
@@ -119,6 +121,24 @@ python pkh/overlay_video.py      data/input_videos/ronaldo.mp4 outputs/ronaldo_p
 python sapiens2/overlay_video.py data/input_videos/ronaldo.mp4 outputs/ronaldo_sapiens2.mp4
 python sam3d/overlay_video.py    data/input_videos/ronaldo.mp4 outputs/ronaldo_sam3d.mp4
 ```
+
+Each pipeline also has an image version with the same two positional
+arguments: the input image and the output image.
+
+```bash
+python pkh/overlay_image.py      data/soccernet_closeups_998/images/0000.png outputs/images/0000_pkh.png
+python sapiens2/overlay_image.py data/soccernet_closeups_998/images/0000.png outputs/images/0000_sapiens2.png
+python sam3d/overlay_image.py    data/soccernet_closeups_998/images/0000.png outputs/images/0000_sam3d.png
+```
+
+For the whole 998-image set, run one command:
+
+```bash
+./scripts/render_images.sh
+```
+
+It writes `outputs/images/0000_pkh.png`, `outputs/images/0000_sapiens2.png`
+and `outputs/images/0000_sam3d.png` for every input image.
 
 The logo is hardcoded to `data/assets/but_logo.png`. The red version is used for
 front-facing players and an in-memory FIT-blue (`#00A9E0`) recolour for
