@@ -18,6 +18,11 @@ asset.
 DensePose is archived under `archive/densepose_overlay/` and is not part of the
 active comparison.
 
+## Links
+
+See [LINKS.md](LINKS.md) for the report, source repository, rendered videos,
+and the 998-image dataset.
+
 ## Requirements
 
 - Linux (the tested environment), Bash, `git`.
