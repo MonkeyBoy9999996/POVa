@@ -26,7 +26,8 @@ active comparison.
   video rendering is much slower.
 - Network access for the Python packages and model checkpoints. `HF_TOKEN` is
   optional; see below.
-- Several GB of free disk space for the virtual environment and checkpoints.
+- About 25 GB of free disk space for the virtual environment, checkpoints, and
+  datasets.
 
 ## Quick start
 
@@ -82,6 +83,7 @@ models/               downloaded checkpoints (gitignored)
 third_party/          SAM 3D Body source (gitignored)
 outputs/              rendered videos (gitignored)
 install.sh            unified setup
+POVa.pdf              project report
 EVALUATION.md         human-evaluation protocol and scoring sheets
 requirements.txt
 ```
@@ -149,14 +151,14 @@ No second logo file is stored.
 
 ## Evaluation
 
-Final video quality is evaluated qualitatively by blind human raters on a 1-5
-realism scale. See `pova_proposal.pdf` for the project scope and
-`EVALUATION.md` for the protocol and ready-to-fill scoring sheets.
+Final video quality is evaluated qualitatively by blind human raters. See
+`POVa.pdf` for the report and `EVALUATION.md` for the scoring sheet and the
+vote counts.
 
-Stage 1 rates the 15 individual renders (`outputs/<clip>_<method>.mp4`) in a
-randomized order without showing the filenames. Stage 2 shows the five
-side-by-side grids (`outputs/<clip>_grid.mp4`) with a randomized `A` / `B` /
-`C` order per clip, and each rater picks the most realistic panel.
+Each clip's three renders are shown side by side (`outputs/<clip>_grid.mp4`)
+with a randomized `A` / `B` / `C` order, and each rater picks the most
+realistic panel. The study collected 107 valid votes: `sam3d` received 56,
+`sapiens2` 35, and `pkh` 16.
 
 ```bash
 # 15 renders, then the 5 randomized comparison grids
@@ -169,6 +171,14 @@ python scripts/make_comparison_grids.py
 `scripts/render_videos.sh` runs every clip through `pkh`, `sapiens2` and
 `sam3d`, then calls `scripts/make_comparison_grids.py`. The grid script writes
 the unblinding key to `outputs/grid_key.md`; keep it away from raters.
+
+## Report
+
+`POVa.pdf` is the project report. It defines the task, reviews the relevant
+work, describes the three pipelines from input to painted logo, and reports the
+blind side-by-side study. `EVALUATION.md` contains the raw votes and the
+per-clip summary tables. The report is typeset for A4 and evaluates only `pkh`,
+`sapiens2`, and `sam3d`; DensePose is archived.
 
 ## Archive
 
