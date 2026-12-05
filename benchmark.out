@@ -1,0 +1,25 @@
+Video: /home/monkeyboy9996/vut/ing/sem3/POVa/project/data/input_videos/ronaldo.mp4
+Resolution: 1920x1080, source 30.00 FPS, 278 frames
+Device: NVIDIA GeForce RTX 4060 Laptop GPU
+
+Running pkh ...
+Ultralytics 8.4.174 🚀 Python-3.14.4 torch-2.14.1+cu130 CUDA:0 (NVIDIA GeForce RTX 4060 Laptop GPU, 7808MiB)
+  done: 278 frames
+
+Running sapiens2 ...
+10:18:35 | Keeping both Sapiens2 models on GPU.
+  done: 278 frames
+
+Running sam3d ...
+Loading SAM 3D Body model...
+No human detector is used...
+Mask-condition inference is not supported...
+No FOV estimator... Using the default FOV!
+  done: 278 frames
+
+Summary
+Method     Load (s)  Process (s)  Total (s)  Frames   ms/frame      FPS
+-----------------------------------------------------------------------
+pkh            0.48        74.33      74.80     278      267.4     3.74
+sapiens2       2.54       805.38     807.92     278     2897.1     0.35
+sam3d         13.85       858.01     871.86     278     3086.4     0.32

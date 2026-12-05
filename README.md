@@ -90,6 +90,8 @@ outputs/              rendered videos (gitignored)
 install.sh            unified setup
 POVa.pdf              project report
 EVALUATION.md         human-evaluation protocol and scoring sheets
+benchmark.py          runtime benchmark for the three pipelines
+benchmark.out         raw timing log (RTX 4060 Laptop, ronaldo clip)
 requirements.txt
 ```
 
@@ -176,6 +178,31 @@ python scripts/make_comparison_grids.py
 `scripts/render_videos.sh` runs every clip through `pkh`, `sapiens2` and
 `sam3d`, then calls `scripts/make_comparison_grids.py`. The grid script writes
 the unblinding key to `outputs/grid_key.md`; keep it away from raters.
+
+## Performance
+
+`benchmark.py` requires CUDA and times model loading and per-frame processing
+separately. Video decoding and encoding are excluded. The raw output for the
+278-frame 1920x1080 `ronaldo` clip is in `benchmark.out`:
+
+    .venv/bin/python benchmark.py data/input_videos/ronaldo.mp4
+
+Use `--max-frames N` for a short run. `--json PATH` and `--markdown PATH` save
+the table to a file.
+
+| Method | Load (s) | Process (s) | Total (s) | ms/frame | FPS |
+|---|---:|---:|---:|---:|---:|
+| `pkh` | 0.48 | 74.33 | 74.80 | 267.4 | 3.74 |
+| `sapiens2` | 2.54 | 805.38 | 807.92 | 2897.1 | 0.35 |
+| `sam3d` | 13.85 | 858.01 | 871.86 | 3086.4 | 0.32 |
+
+`Load` is model/asset loading, `Process` is per-frame inference and
+compositing, and `Total` is their sum. Measured once on an NVIDIA RTX 4060
+Laptop (8 GB). `pkh` is about 10.8x faster than `sapiens2` and 11.5x faster
+than `sam3d`; `sapiens2` is only about 6% faster per frame than `sam3d`. All
+three are far below the 30 FPS source rate, so they are offline rather than
+real-time. Use these as a relative guide, not a production throughput
+guarantee.
 
 ## Report
 
